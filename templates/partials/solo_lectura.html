@@ -1,0 +1,5 @@
+{# Aviso de período anterior: los datos se consultan y descargan, pero no se modifican. #}
+{% if solo_lectura %}
+{% if request.GET.bloqueado %}<div class="alert is-visible" role="alert" style="margin-bottom:16px;"><span>No se guardó el cambio: el período elegido es de solo lectura.</span></div>{% endif %}
+<div class="notice notice--lectura" role="status"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><div><strong>Período {{ periodo_global.nombre }}: solo lectura.</strong> Puedes consultar y descargar su información, pero no modificarla. Para trabajar en otro período, elígelo en la barra superior.</div></div>
+{% endif %}

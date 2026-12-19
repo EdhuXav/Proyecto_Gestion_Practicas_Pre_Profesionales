@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+{% load static %}
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SIGPP - Notificaciones</title>
+  <link rel="stylesheet" href="{% static 'css/sgpp.css' %}?v={{ version_estaticos }}" />
+</head>
+<body class="page-notificaciones">
+  {% include "partials/topbar.html" %}
+  <!-- Íconos e ilustración reutilizables -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></symbol>
+    <symbol id="i-building" viewBox="0 0 24 24"><path d="M4 21V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v16M15 10h4a1 1 0 0 1 1 1v10M2 21h20M8 8h3M8 12h3M8 16h3"/></symbol>
+    <symbol id="i-handshake" viewBox="0 0 24 24"><path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"/><path d="M3 4h8"/></symbol>
+    <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18M11 13v2h2v-2"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="M3 11v3l12 5V6z"/><path d="M15 9a3 3 0 0 1 0 6M6 15l1 5h3l-1-4"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 2.8-6 6.5-6s6.5 2.5 6.5 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2 .6 3.5 2.6 3.5 5.5"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M11 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-6"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></symbol>
+    <symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></symbol>
+    <symbol id="i-docok" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M14 3l5 5v3M14 3v5h5M9 13h5M9 17h2"/><circle cx="17.500" cy="17.500" r="4"/><path d="M15.800 17.500l1.300 1.300 2.200-2.400"/></symbol>
+    <symbol id="i-pdf" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M8.500 16v-4h1.300a1.200 1.200 0 0 1 0 2.400H8.500M13 16v-4h1a2 2 0 0 1 0 4z"/></symbol>
+    <symbol id="i-reply" viewBox="0 0 24 24"><path d="M10 6H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4M14 4h6v6M20 4l-9 9"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-7 8-7s8 3 8 7"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.500 6h.01M3.500 12h.01M3.500 18h.01"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12M7 11l5 5 5-5M4 20h16"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.500-7 10-7 10 7 10 7-3.500 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.500-5.800M20 4v5h-5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.500h.01"/></symbol>
+    <symbol id="art-mail" viewBox="0 0 260 170">
+      <ellipse cx="130" cy="100" rx="120" ry="64" fill="#d9eed4" opacity=".8"/>
+      <path d="M30 150c0-30 14-52 34-64-4 24-2 46 10 64z" fill="#a9d3a0"/>
+      <path d="M200 150c0-26-12-46-30-56 4 22 2 40-8 56z" fill="#a9d3a0"/>
+      <g transform="rotate(-6 120 80)">
+        <rect x="46" y="30" width="136" height="98" rx="12" fill="#3c8a29"/>
+        <rect x="55" y="39" width="118" height="80" rx="7" fill="#f5fbf1"/>
+        <path d="M58 46l56 40 56-40" fill="none" stroke="#3c8a29" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      </g>
+      <circle cx="188" cy="120" r="32" fill="#1a7504"/>
+      <path d="M188 104a12 12 0 0 0-12 12v8l-4 6h32l-4-6v-8a12 12 0 0 0-12-12zM184 134a4 4 0 0 0 8 0z" fill="#fff"/>
+      <g stroke="#3c8a29" stroke-width="5" stroke-linecap="round"><path d="M196 34l8-12M208 48l14-6M184 28l-2-14"/></g>
+    </symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+
+    <!-- Ilustración: equipo (barra lateral) -->
+    <symbol id="art-team" viewBox="0 0 220 120">
+      <ellipse cx="110" cy="62" rx="100" ry="50" fill="#d9eed4" opacity=".7"/>
+      <g fill="#a9d3a0"><circle cx="40" cy="52" r="11"/><path d="M22 106v-14a18 18 0 0 1 36 0v14z"/><circle cx="180" cy="52" r="11"/><path d="M162 106v-14a18 18 0 0 1 36 0v14z"/></g>
+      <g fill="#3c8a29"><circle cx="76" cy="40" r="13"/><path d="M54 106V88a22 22 0 0 1 44 0v18z"/><circle cx="144" cy="40" r="13"/><path d="M122 106V88a22 22 0 0 1 44 0v18z"/></g>
+      <g fill="#1a7504"><circle cx="110" cy="52" r="14"/><path d="M86 108V90a24 24 0 0 1 48 0v18z"/></g>
+    </symbol>
+
+    <!-- Ilustración: documento con visto bueno (banner) -->
+    <symbol id="art-doc" viewBox="0 0 260 170">
+      <ellipse cx="130" cy="100" rx="120" ry="64" fill="#d9eed4" opacity=".8"/>
+      <path d="M30 150c0-30 14-52 34-64-4 24-2 46 10 64z" fill="#a9d3a0"/>
+      <path d="M200 150c0-26-12-46-30-56 4 22 2 40-8 56z" fill="#a9d3a0"/>
+      <g transform="rotate(-8 120 80)">
+        <rect x="74" y="22" width="100" height="124" rx="12" fill="#3c8a29"/>
+        <rect x="84" y="32" width="80" height="104" rx="7" fill="#f5fbf1"/>
+        <g stroke="#3c8a29" stroke-width="6" stroke-linecap="round"><path d="M96 56h40M96 74h56M96 92h56M96 110h36"/></g>
+      </g>
+      <circle cx="176" cy="122" r="30" fill="#1a7504"/>
+      <path d="M162 122l10 10 18-20" fill="none" stroke="#fff" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+      <g stroke="#3c8a29" stroke-width="5" stroke-linecap="round"><path d="M196 34l8-12M208 48l14-6M184 28l-2-14"/></g>
+    </symbol>
+  </svg>
+
+  <div class="layout">
+    {% include "partials/menu.html" %}
+
+    <div class="main">
+      <header class="page-header">
+        <div><nav class="crumbs" aria-label="Ruta"><a href="{% url 'inicio' %}">Inicio</a><span>/</span><a href="{{ request.path }}" aria-current="page">Notificaciones</a><span>/</span></nav></div>
+        <div class="ph__right"><a class="btn-back" href="{% url 'inicio' %}"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg> Atrás</a></div>
+      </header>
+
+      <main class="content">
+        {% include "partials/solo_lectura.html" %}
+        <section class="hero"><span class="hero__ico"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></svg></span>
+          <svg class="hero__art" width="260" height="170" aria-hidden="true"><use href="#art-mail"/></svg>
+          <div>
+            <h1>Notificaciones</h1>
+            <p>Registro histórico y auditoría de notificaciones automáticas enviadas a estudiantes</p>
+          </div>
+        </section>
+        {% if error %}
+        <div class="alert is-visible" role="alert" style="margin-bottom:16px;"><span>{{ error }}</span></div>
+        {% endif %}
+        {% if success %}
+        <div class="alert is-visible is-ok" role="status" style="margin-bottom:16px;"><span>{{ success }}</span></div>
+        {% endif %}
+        <div class="bar bar--filters">
+          <label class="finder"><svg class="ico" width="22" height="22"><use href="#i-search"/></svg><input type="search" data-filter-q placeholder="Buscar por estudiante o correo..." autocomplete="off" /></label>
+          <div class="filter"><label for="fEvento">Evento:</label><select id="fEvento" data-filter="evento"><option value="todos">Todos</option>{% for e in eventos %}<option value="{{ e }}">{{ e }}</option>{% endfor %}</select><svg class="ico" width="20" height="20"><use href="#i-chevron"/></svg></div>
+          <div class="filter"><label for="fEstado">Estado:</label><select id="fEstado" data-filter="estado"><option value="todos">Todos</option><option value="enviado">Enviado</option><option value="fallido">Fallido</option></select><svg class="ico" width="20" height="20"><use href="#i-chevron"/></svg></div>
+        </div>
+        <section class="card">
+          <div class="table-wrap">
+            <table class="table">
+              <thead><tr><th>Estudiante / Destinatario</th><th>Evento / Motivo</th><th>Fecha y Hora</th><th>Estado</th><th>Reintentos</th><th class="c">Acciones</th></tr></thead>
+              <tbody>
+                {% for n in notificaciones %}
+                <tr data-row data-evento="{{ n.evento }}" data-estado="{{ n.estado }}" data-periodo="{{ n.periodo_id|default:'' }}" data-search="{{ n.usuario.apellidos|lower }} {{ n.usuario.nombres|lower }} {{ n.correo|lower }}">
+                  <td><div class="student"><strong>{{ n.usuario.apellidos }} {{ n.usuario.nombres }}</strong><span class="mail">{{ n.correo }}</span></div></td>
+                  <td>{{ n.evento }}</td>
+                  <td class="when">{{ n.local|date:"d/m/Y" }}<span>{{ n.local|date:"H:i" }}</span></td>
+                  <td>{% if n.estado == 'enviado' %}<span class="tag tag--sent"><svg class="ico" width="18" height="18"><use href="#i-check"/></svg> Enviado</span>{% else %}<span class="tag tag--fail">Fallido</span><span class="sub">{{ n.error }}</span>{% endif %}</td>
+                  <td>{{ n.reintentos }}<span class="sub">{% if n.reintentos == 0 %}(Exitoso){% elif n.estado == 'enviado' %}(Reintentado){% elif n.reintentos >= limite %}(Límite alcanzado){% else %}(Fallido){% endif %}</span></td>
+                  <td class="c"><div class="acts acts--col">
+                    <button type="button" class="btn" data-fill-modal="modalInfo" data-f-titulo="{% if n.estado == 'enviado' %}Contenido del correo{% else %}Detalle del error{% endif %}" data-f-texto="{% if n.estado == 'enviado' %}Para: {{ n.correo }}&#10;Asunto: {{ n.asunto }}&#10;&#10;{{ n.cuerpo }}{% else %}{{ n.error }}. Intentos realizados: {{ n.reintentos }} de {{ limite }}.{% endif %}"><svg class="ico" width="18" height="18"><use href="#i-eye"/></svg> {% if n.estado == 'enviado' %}Ver contenido{% else %}Ver error{% endif %}</button>
+                    {% if n.estado == 'fallido' and n.reintentos >= limite %}{% else %}
+                    {% if not solo_lectura %}<form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="action" value="reenviar" /><input type="hidden" name="notificacion_id" value="{{ n.id }}" /><button type="submit" class="btn" style="width:100%"><svg class="ico" width="18" height="18"><use href="#i-refresh"/></svg> {% if n.estado == 'enviado' %}Reenviar{% else %}Reintentar envío{% endif %}</button></form>{% endif %}
+                    {% endif %}
+                  </div></td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="6" class="empty">Aún no hay notificaciones registradas.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+            <p class="empty" data-empty hidden>No hay notificaciones con estos filtros.</p>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  {% include "partials/footer.html" %}
+
+  <div class="modal-backdrop" id="modalInfo" aria-hidden="true">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="modalInfoTitle">
+      <div class="modal-head"><h3 id="modalInfoTitle" data-campo="titulo">Detalle</h3><button type="button" class="modal-close" data-modal-close="modalInfo" aria-label="Cerrar">&times;</button></div>
+      <p class="modal-text" data-campo="texto"></p>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="modalInfo">Cerrar</button></div>
+    </div>
+  </div>
+
+  <script src="{% static 'js/app.js' %}?v={{ version_estaticos }}"></script>
+</body>
+</html>

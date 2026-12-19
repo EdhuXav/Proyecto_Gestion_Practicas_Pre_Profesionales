@@ -1,0 +1,63 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Imprevistos{% endblock %}
+{% block contenido %}
+        <div class="notice"><div>Recorrido de un imprevisto: estudiante &rarr; tutor laboral &rarr; tutora de prácticas &rarr; coordinación, que decide cómo continúa.</div></div>
+        <div class="bar">{% include "partials/buscador.html" with busca="Buscar..." %}<div class="filter"><label for="f-estado">Estado:</label><select id="f-estado" data-filter="estado"><option value="">Todos</option>{% for k, v in estados %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><svg class="chev ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
+          {% if puede_reportar and not solo_lectura %}<div class="bar-actions"><button type="button" class="btn-fill" data-modal-open="mReportar">Reportar imprevisto</button></div>{% endif %}</div>
+        <section class="card"><div class="table-wrap"><table class="table">
+          <thead><tr>{% if usuario_actual.rol != 'estudiante' %}<th>Estudiante</th>{% endif %}<th class="c">Fecha</th><th>Qué ocurrió</th><th>Seguimiento</th><th class="c">Horas cumplidas</th><th class="c">Estado</th>{% if usuario_actual.rol != 'estudiante' %}<th class="c">Acciones</th>{% endif %}</tr></thead>
+          <tbody>{% for i in imprevistos %}<tr data-row data-estado="{{ i.estado }}">
+            {% if usuario_actual.rol != 'estudiante' %}<td class="student"><strong>{{ i.practica }}</strong><span>{{ i.practica.lugar }}</span></td>{% endif %}
+            <td class="c">{{ i.fecha|date:"d/m/Y" }}</td><td>{{ i.descripcion }}</td>
+            <td>{% if i.nota_laboral %}<span class="prop"><b>Tutor laboral:</b> {{ i.nota_laboral }}</span>{% endif %}{% if i.nota_academica %}<span class="prop"><b>Tutora:</b> {{ i.nota_academica }}</span>{% endif %}{% if i.nota_coordinacion %}<span class="prop"><b>Coordinación:</b> {{ i.nota_coordinacion }}</span>{% endif %}</td>
+            <td class="c">{{ i.horas }}</td>
+            <td class="c"><span class="tag {% if i.estado == 'resuelto' %}tag--ok{% else %}tag--warn{% endif %}">{{ i.estado_nombre }}</span>{% if i.resultado == 'continua' %}<span class="sub">Continúa sin cambios</span>{% elif i.resultado == 'reconoce' %}<span class="sub">Se reconocen las horas y retoma</span>{% elif i.resultado == 'retiro' %}<span class="sub">Retiro</span>{% endif %}</td>
+            {% if usuario_actual.rol != 'estudiante' %}<td class="c"><div class="row-actions">{% if i.turno and not solo_lectura %}<button type="button" class="btn-fill" data-fill-modal="mAtender" data-f-imprevisto_id="{{ i.id }}" data-f-texto="{{ i.practica }}: {{ i.descripcion }}" data-f-horas_cumplidas="{{ i.horas }}" data-f-nota="">{% if accion == 'confirmar' %}Confirmar{% elif accion == 'elevar' %}Elevar{% else %}Resolver{% endif %}</button>{% endif %}<a class="btn" href="{% url 'expediente' i.practica_id %}">Expediente</a></div></td>{% endif %}</tr>
+          {% empty %}<tr><td colspan="7" class="empty">No hay imprevistos en este período.</td></tr>{% endfor %}</tbody></table><p class="empty" data-empty hidden>No hay resultados con esos filtros.</p></div></section>
+{% endblock %}
+{% block modales %}{% if not solo_lectura %}{% if puede_reportar %}
+  <div class="modal-backdrop" id="mReportar" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mReportarT">
+    <div class="modal-head"><h3 id="mReportarT">Reportar imprevisto</h3><button type="button" class="modal-close" data-modal-close="mReportar" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="reportar" />
+      <div class="modal-grid">
+        <div class="modal-field"><label for="c60">Fecha en que ocurrió</label><input type="date" id="c60" name="fecha" data-campo="fecha" required max="{{ hoy|date:"Y-m-d" }}" /></div>
+        <div class="modal-field modal-field--full"><label for="c61">Qué ocurrió</label><textarea id="c61" name="descripcion" data-campo="descripcion" required minlength="10" maxlength="2000"></textarea><span class="help">Por ejemplo, enfermedad, trabajo u otra causa que te impide continuar.</span></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mReportar">Cancelar</button><button type="submit" class="btn-fill">Enviar a mi tutor laboral</button></div>
+    </form></div></div>
+{% endif %}{% if usuario_actual.rol != 'estudiante' %}
+  {% if accion == 'resolver' %}
+  <div class="modal-backdrop" id="mAtender" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mAtenderT">
+    <div class="modal-head"><h3 id="mAtenderT">Resolver imprevisto</h3><button type="button" class="modal-close" data-modal-close="mAtender" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="resolver" /><input type="hidden" name="imprevisto_id" data-campo="imprevisto_id" />
+      <p class="modal-text" data-campo="texto"></p><p class="note">Las horas y la fecha solo se usan al reconocer las horas: el sistema planifica las que faltan desde que retoma.</p><br><div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c62">Resolución</label><select id="c62" name="resultado" data-campo="resultado" required><option value="continua">Continúa sin cambios</option><option value="reconoce">Reconocer las horas cumplidas y retomar en otra fecha</option><option value="retiro">Retirar del listado</option></select></div>
+        <div class="modal-field"><label for="c63">Horas que se reconocen</label><input type="number" id="c63" name="horas_cumplidas" data-campo="horas_cumplidas" min="0" max="2000" /></div>
+        <div class="modal-field"><label for="c64">Fecha en que retoma</label><input type="date" id="c64" name="reanudacion" data-campo="reanudacion"  /></div>
+        <div class="modal-field modal-field--full"><label for="c65">Motivo de la resolución</label><textarea id="c65" name="nota" data-campo="nota" required minlength="5" maxlength="2000"></textarea></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mAtender">Cancelar</button><button type="submit" class="btn-fill">Resolver</button></div>
+    </form></div></div>
+
+  {% elif accion == 'confirmar' %}
+  <div class="modal-backdrop" id="mAtender" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mAtenderT">
+    <div class="modal-head"><h3 id="mAtenderT">Confirmar imprevisto</h3><button type="button" class="modal-close" data-modal-close="mAtender" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="confirmar" /><input type="hidden" name="imprevisto_id" data-campo="imprevisto_id" />
+      <p class="modal-text" data-campo="texto"></p><div class="modal-grid">
+        <div class="modal-field"><label for="c66">Horas cumplidas hasta ese día</label><input type="number" id="c66" name="horas_cumplidas" data-campo="horas_cumplidas" required min="0" max="2000" /></div>
+        <div class="modal-field modal-field--full"><label for="c67">Observación: qué dejó terminado</label><textarea id="c67" name="nota" data-campo="nota" required minlength="5" maxlength="2000"></textarea></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mAtender">Cancelar</button><button type="submit" class="btn-fill">Enviar a la tutora</button></div>
+    </form></div></div>
+
+  {% else %}
+  <div class="modal-backdrop" id="mAtender" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mAtenderT">
+    <div class="modal-head"><h3 id="mAtenderT">Elevar a coordinación</h3><button type="button" class="modal-close" data-modal-close="mAtender" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="elevar" /><input type="hidden" name="imprevisto_id" data-campo="imprevisto_id" />
+      <p class="modal-text" data-campo="texto"></p><div class="modal-grid">
+        <div class="modal-field"><label for="c68">Horas cumplidas hasta ese día</label><input type="number" id="c68" name="horas_cumplidas" data-campo="horas_cumplidas" required min="0" max="2000" /></div>
+        <div class="modal-field modal-field--full"><label for="c69">Observación para coordinación</label><textarea id="c69" name="nota" data-campo="nota" required minlength="5" maxlength="2000"></textarea></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mAtender">Cancelar</button><button type="submit" class="btn-fill">Elevar a coordinación</button></div>
+    </form></div></div>
+{% endif %}{% endif %}{% endif %}{% endblock %}

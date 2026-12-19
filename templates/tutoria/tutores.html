@@ -1,0 +1,40 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Tutores laborales{% endblock %}
+{% block contenido %}
+        <div class="bar">{% include "partials/buscador.html" with busca="Buscar por nombre, cédula o empresa..." %}<div class="filter"><label for="f-estado">Cuenta:</label><select id="f-estado" data-filter="estado"><option value="">Todas</option><option value="1">Activas</option><option value="0">Inactivas</option></select><svg class="chev ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
+          {% if not solo_lectura %}<div class="bar-actions"><button type="button" class="btn-fill" data-modal-open="mNuevo">Nuevo tutor laboral</button></div>{% endif %}</div>
+        <section class="card"><div class="table-wrap"><table class="table">
+          <thead><tr><th>Tutor laboral</th><th>Empresa</th><th>Correo</th><th class="c">Practicantes</th><th class="c">Cuenta</th>{% if not solo_lectura %}<th class="c">Acciones</th>{% endif %}</tr></thead>
+          <tbody>{% for u in tutores %}<tr data-row data-estado="{{ u.activo|yesno:"1,0" }}">
+            <td class="student"><strong>{{ u.apellidos }} {{ u.nombres }}</strong><span>{{ u.cedula }}</span></td><td>{% if u.empresa %}{{ u.empresa.nombre }}{% else %}<span class="tag tag--warn">Sin empresa</span>{% endif %}</td><td>{{ u.correo }}</td><td class="c">{{ u.a_cargo }}</td>
+            <td class="c">{% if u.activo %}<span class="tag tag--ok">Activa</span>{% else %}<span class="tag tag--ko">Inactiva</span>{% endif %}</td>
+            {% if not solo_lectura %}<td class="c"><div class="row-actions"><button type="button" class="btn-edit" data-fill-modal="mEditar" data-f-tutor_id="{{ u.id }}" data-f-nombre="{{ u.apellidos }} {{ u.nombres }}" data-f-correo="{{ u.correo }}" data-f-empresa_id="{{ u.empresa.id|default:"" }}" data-f-password="">Editar</button>
+              <form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="action" value="estado" /><input type="hidden" name="tutor_id" value="{{ u.id }}" /><button type="submit" class="btn">{% if u.activo %}Desactivar{% else %}Activar{% endif %}</button></form></div></td>{% endif %}</tr>
+          {% empty %}<tr><td colspan="6" class="empty">Aún no hay tutores laborales registrados.</td></tr>{% endfor %}</tbody></table><p class="empty" data-empty hidden>No hay resultados con esos filtros.</p></div></section>
+{% endblock %}
+{% block modales %}{% if not solo_lectura %}
+  <div class="modal-backdrop" id="mNuevo" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mNuevoT">
+    <div class="modal-head"><h3 id="mNuevoT">Nuevo tutor laboral</h3><button type="button" class="modal-close" data-modal-close="mNuevo" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="crear" />
+      <div class="modal-grid">
+        <div class="modal-field"><label for="c40">Cédula</label><input type="text" id="c40" name="cedula" data-campo="cedula" required pattern="[0-9]{10}" maxlength="10" inputmode="numeric" title="10 dígitos" /></div>
+        <div class="modal-field"><label for="c41">Empresa o departamento</label><select id="c41" name="empresa_id" data-campo="empresa_id" required><option value="">Selecciona</option>{% for e in empresas %}<option value="{{ e.id }}">{{ e.nombre }}</option>{% endfor %}</select></div>
+        <div class="modal-field"><label for="c42">Nombres</label><input type="text" id="c42" name="nombres" data-campo="nombres" required maxlength="80" /></div>
+        <div class="modal-field"><label for="c43">Apellidos</label><input type="text" id="c43" name="apellidos" data-campo="apellidos" required maxlength="80" /></div>
+        <div class="modal-field"><label for="c44">Correo</label><input type="email" id="c44" name="correo" data-campo="correo" required maxlength="120" /></div>
+        <div class="modal-field"><label for="c45">Contraseña inicial</label><input type="password" id="c45" name="password" data-campo="password" required minlength="8" autocomplete="new-password" /><span class="help">Mínimo 8 caracteres. Entrégasela al tutor para que ingrese.</span></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mNuevo">Cancelar</button><button type="submit" class="btn-fill">Guardar</button></div>
+    </form></div></div>
+
+  <div class="modal-backdrop" id="mEditar" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mEditarT">
+    <div class="modal-head"><h3 id="mEditarT">Editar tutor laboral</h3><button type="button" class="modal-close" data-modal-close="mEditar" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="editar" /><input type="hidden" name="tutor_id" data-campo="tutor_id" />
+      <p class="modal-text"><b data-campo="nombre"></b></p><div class="modal-grid">
+        <div class="modal-field"><label for="c46">Correo</label><input type="email" id="c46" name="correo" data-campo="correo" required maxlength="120" /></div>
+        <div class="modal-field"><label for="c47">Empresa o departamento</label><select id="c47" name="empresa_id" data-campo="empresa_id" required><option value="">Selecciona</option>{% for e in empresas %}<option value="{{ e.id }}">{{ e.nombre }}</option>{% endfor %}</select></div>
+        <div class="modal-field"><label for="c48">Nueva contraseña (opcional)</label><input type="password" id="c48" name="password" data-campo="password" minlength="8" autocomplete="new-password" /></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mEditar">Cancelar</button><button type="submit" class="btn-fill">Guardar</button></div>
+    </form></div></div>
+{% endif %}{% endblock %}

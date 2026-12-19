@@ -1,0 +1,26 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Seguimiento y visitas{% endblock %}
+{% block contenido %}
+        <div class="bar">{% include "partials/buscador.html" with busca="Buscar estudiante o lugar..." %}<div class="filter"><label for="f-alerta">Mostrar:</label><select id="f-alerta" data-filter="alerta"><option value="">Todos</option><option value="1">Con informes atrasados o sin visita reciente</option></select><svg class="chev ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div></div>
+        <section class="card"><div class="table-wrap"><table class="table">
+          <thead><tr><th>Estudiante</th><th>Lugar</th><th>Horas a la fecha</th><th class="c">Informes mensuales</th><th>Última visita</th><th class="c">Acciones</th></tr></thead>
+          <tbody>{% for p in practicas %}<tr data-row data-alerta="{% if p.estado == 'en_practica' and p.atrasados or p.sin_visita %}1{% endif %}">
+            <td class="student"><strong>{{ p }}</strong>{% include "partials/estado.html" %}</td><td class="student">{{ p.lugar }}<span>{{ p.tutor_laboral }}</span></td>
+            <td style="min-width:150px"><div class="hbar__top"><span>{{ p.horas }} de {{ p.horas_totales }}</span><b>{{ p.pct }} %</b></div><div class="hbar__track"><div class="hbar__fill" style="width:{{ p.pct }}%;background:#1a7504"></div></div><span class="sub">Termina el {{ p.fecha_fin|date:"d/m/Y" }}</span></td>
+            <td class="c">{{ p.entregados }} de {{ p.informes }}{% if p.atrasados and p.estado == 'en_practica' %}<br><span class="tag tag--ko">Atrasado: n.º {{ p.atrasados|join:", " }}</span>{% endif %}</td>
+            <td>{% if p.ultima %}{{ p.ultima.fecha|date:"d/m/Y" }} {% if p.ultima.cumple %}<span class="tag tag--ok">Cumple</span>{% else %}<span class="tag tag--ko">No cumple</span>{% endif %}<span class="sub">{{ p.ultima.observaciones|truncatechars:90 }}</span>{% elif p.sin_visita %}<span class="tag tag--warn">Sin visitas</span>{% endif %}</td>
+            <td class="c"><div class="row-actions">{% if not solo_lectura and p.fecha_inicio <= hoy %}{% if p.estado == 'en_practica' or p.estado == 'cierre' %}<button type="button" class="btn-fill" data-fill-modal="mVisita" data-f-practica_id="{{ p.id }}" data-f-texto="{{ p }} en {{ p.lugar }}" data-f-fecha="{{ hoy|date:"Y-m-d" }}" data-f-observaciones="">Registrar visita</button>{% endif %}{% endif %}<a class="btn" href="{% url 'expediente' p.id %}">Expediente</a></div></td></tr>
+          {% empty %}<tr><td colspan="6" class="empty">Aún no hay estudiantes con resolución de inicio en este período.</td></tr>{% endfor %}</tbody></table><p class="empty" data-empty hidden>No hay resultados con esos filtros.</p></div></section>
+{% endblock %}
+{% block modales %}{% if not solo_lectura %}
+  <div class="modal-backdrop" id="mVisita" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mVisitaT">
+    <div class="modal-head"><h3 id="mVisitaT">Registrar visita</h3><button type="button" class="modal-close" data-modal-close="mVisita" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="visita" /><input type="hidden" name="practica_id" data-campo="practica_id" />
+      <p class="modal-text" data-campo="texto"></p><div class="modal-grid">
+        <div class="modal-field"><label for="c57">Fecha de la visita</label><input type="date" id="c57" name="fecha" data-campo="fecha" required max="{{ hoy|date:"Y-m-d" }}" /></div>
+        <div class="modal-field"><label for="c58">¿Está cumpliendo?</label><select id="c58" name="cumple" data-campo="cumple" required><option value="1">Sí, cumple</option><option value="0">No cumple</option></select></div>
+        <div class="modal-field modal-field--full"><label for="c59">Observaciones</label><textarea id="c59" name="observaciones" data-campo="observaciones" required minlength="5" maxlength="2000"></textarea></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mVisita">Cancelar</button><button type="submit" class="btn-fill">Guardar visita</button></div>
+    </form></div></div>
+{% endif %}{% endblock %}

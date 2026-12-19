@@ -1,0 +1,52 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Expediente de {{ p }}{% endblock %}
+{% block ruta %}<a href="{{ request.path }}" aria-current="page">Expediente</a><span>/</span>{% endblock %}
+{% block derecha %}{% if puede_retirar %}<button type="button" class="btn btn--no" data-modal-open="mRetirar">Retirar del listado</button>{% endif %}{% if puede_reactivar %}<form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="action" value="reactivar" /><input type="hidden" name="practica_id" value="{{ p.id }}" /><button type="submit" class="btn-fill">Reactivar</button></form>{% endif %}<a class="btn-back" href="{% if usuario_actual.rol == 'estudiante' %}{{ inicio_url }}{% else %}{% url 'estudiantes' %}{% endif %}"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg> Atrás</a>{% endblock %}
+{% block cabecera %}<section class="hero"><span class="hero__ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-7 8-7s8 3 8 7"/></svg></span><div><h1>{{ p }}</h1><p>{{ p.cedula }} &bull; {{ p.carrera.nombre }} &bull; Semestre {{ p.semestre }} &bull; {{ p.periodo.nombre }}</p></div></section>{% endblock %}
+{% block contenido %}
+        {% if p.estado == 'retirado' %}<div class="insight insight--bad"><b>Retirado del listado.</b> {{ p.motivo_retiro|default:"" }}</div>
+        {% else %}<section class="card"><ol class="stepper">{% for x in pasos %}<li class="{{ x.clase }}" data-n="{{ x.n }}">{{ x.nombre }}</li>{% endfor %}</ol></section>{% endif %}
+        <div class="dgrid">
+          <section class="dcard"><h3>Lugar de prácticas</h3><ul class="dlist">
+            <li><div><b>Estado</b></div>{% include "partials/estado.html" %}</li>
+            {% if p.modalidad == 'ayudantia' %}<li><div><b>Modalidad</b><small>Ayudantía de cátedra: reconocimiento de {{ p.horas_totales }} horas</small></div></li>
+            {% elif p.empresa %}<li><div><b>{{ p.empresa.nombre }}</b><small>{{ p.empresa.direccion|default:"" }} {{ p.empresa.ciudad }}</small></div></li>
+            <li><div><b>Tutor laboral</b><small>{{ p.tutor_laboral }} &bull; {{ p.tutor_laboral.correo }}</small></div></li>
+            <li><div><b>Horario</b><small>Del {{ p.fecha_inicio|date:"d/m/Y" }} al {{ p.fecha_fin|date:"d/m/Y" }}, desde las {{ p.hora_entrada|time:"H:i" }}, {{ p.horas_diarias }} horas diarias. Total: {{ p.horas_totales }} horas</small></div></li>
+            {% if p.reanudacion %}<li><div><b>Horas reconocidas</b><small>{{ p.horas_reconocidas }} horas; retomó el {{ p.reanudacion|date:"d/m/Y" }}</small></div></li>{% endif %}
+            {% else %}<li><div><small>Aún no tiene lugar asignado.</small></div></li>{% endif %}</ul></section>
+          <section class="dcard"><h3>Memos y resoluciones</h3><ul class="dlist">
+            {% if p.memo_inicio %}<li><div><b>Memo de inicio {{ p.memo_inicio.numero }}</b><small>{{ p.memo_inicio.fecha|date:"d/m/Y" }}</small></div>{% if usuario_actual.rol != 'estudiante' and usuario_actual.rol != 'tutor_laboral' %}<a class="link" href="{% url 'memo_descargar' p.memo_inicio_id %}" target="_blank" rel="noopener">Ver PDF</a>{% endif %}</li>{% endif %}
+            {% if p.memo_fin %}<li><div><b>Memo de culminación {{ p.memo_fin.numero }}</b><small>{{ p.memo_fin.fecha|date:"d/m/Y" }}</small></div>{% if usuario_actual.rol != 'estudiante' and usuario_actual.rol != 'tutor_laboral' %}<a class="link" href="{% url 'memo_descargar' p.memo_fin_id %}" target="_blank" rel="noopener">Ver PDF</a>{% endif %}</li>{% endif %}
+            {% for r in resoluciones %}<li><div><b>Resolución de {{ r.tipo }} {{ r.numero }}</b><small>{{ r.fecha|date:"d/m/Y" }}</small></div><a class="link" href="{% url 'resolucion_descargar' r.id %}" target="_blank" rel="noopener">Ver PDF</a></li>{% empty %}<li><div><small>Aún no tiene resoluciones.</small></div></li>{% endfor %}</ul></section>
+        </div>
+        <section class="card"><div class="list-head"><h3>Documentos</h3>{% if devolvibles %}<button type="button" class="btn btn--no" data-modal-open="mDevolver">Devolver un documento</button>{% endif %}</div><div class="table-wrap"><table class="table">
+          <thead><tr><th>Documento</th><th>Etapa</th><th class="c">Estado</th><th>Observación</th><th class="c">Archivo</th></tr></thead>
+          <tbody>{% for x in documentos %}{% with d=x.doc %}<tr><td>{{ x.nombre }}</td><td>{{ x.etapa }}</td><td class="c">{% if d %}{% if d.estado == "aprobado" %}<span class="tag tag--ok">Aprobado</span>{% elif d.estado == "rechazado" %}<span class="tag tag--ko">Por corregir</span>{% else %}<span class="tag tag--warn">En revisión</span>{% endif %}{% else %}<span class="muted">Sin entregar</span>{% endif %}</td><td>{{ d.observacion|default:"" }}</td><td class="c">{% if d %}<a class="btn btn--pdf" href="{% url 'documento_descargar' d.id %}" target="_blank" rel="noopener">Ver PDF</a>{% endif %}</td></tr>{% endwith %}{% endfor %}</tbody></table></div></section>
+        <div class="dgrid">
+          <section class="dcard"><h3>Visitas de seguimiento</h3><ul class="dlist">{% for v in visitas %}<li><div><b>{{ v.fecha|date:"d/m/Y" }}</b><small>{{ v.observaciones }} ({{ v.registrada_por }})</small></div>{% if v.cumple %}<span class="tag tag--ok">Cumple</span>{% else %}<span class="tag tag--ko">No cumple</span>{% endif %}</li>{% empty %}<li><div><small>Sin visitas registradas.</small></div></li>{% endfor %}</ul></section>
+          <section class="dcard"><h3>Imprevistos</h3><ul class="dlist">{% for i in imprevistos %}<li><div><b>{{ i.fecha|date:"d/m/Y" }}</b><small>{{ i.descripcion }}</small></div><span class="tag {% if i.estado == "resuelto" %}tag--ok{% else %}tag--warn{% endif %}">{{ i.estado|capfirst }}</span></li>{% empty %}<li><div><small>Sin imprevistos.</small></div></li>{% endfor %}</ul></section>
+        </div>
+        {% if dias %}<section class="card"><details><summary><b>Planificación: {{ dias|length }} días, {{ total_plan }} horas</b></summary><div class="table-wrap" style="margin-top:12px"><table class="table"><thead><tr><th class="c">Fecha</th><th class="c">Horas</th><th>Actividad</th></tr></thead><tbody>{% for d in dias %}<tr><td class="c">{{ d.fecha|date:"D d/m/Y" }}</td><td class="c">{{ d.horas }}</td><td>{{ d.actividad }}</td></tr>{% endfor %}</tbody></table></div></details></section>{% endif %}
+{% endblock %}
+{% block modales %}{% if puede_retirar %}
+  <div class="modal-backdrop" id="mRetirar" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mRetirarT">
+    <div class="modal-head"><h3 id="mRetirarT">Retirar del listado</h3><button type="button" class="modal-close" data-modal-close="mRetirar" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="retirar" /><input type="hidden" name="practica_id" value="{{ p.id }}" />
+      <div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c70">Motivo</label><textarea id="c70" name="motivo" data-campo="motivo" required minlength="5" maxlength="2000"></textarea><span class="help">Por ejemplo, salud, trabajo u otro motivo.</span></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mRetirar">Cancelar</button><button type="submit" class="btn btn--no">Retirar</button></div>
+    </form></div></div>
+{% endif %}
+{% if devolvibles %}
+  <div class="modal-backdrop" id="mDevolver" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mDevolverT">
+    <div class="modal-head"><h3 id="mDevolverT">Devolver un documento</h3><button type="button" class="modal-close" data-modal-close="mDevolver" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="devolver" /><input type="hidden" name="practica_id" value="{{ p.id }}" />
+      <div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c71">Documento</label><select id="c71" name="documento_id" data-campo="documento_id" required>{% for x in devolvibles %}{% if x.doc %}<option value="{{ x.doc.id }}">{{ x.nombre }}</option>{% endif %}{% endfor %}</select></div>
+        <div class="modal-field modal-field--full"><label for="c72">Qué debe corregir</label><textarea id="c72" name="observacion" data-campo="observacion" required minlength="5" maxlength="2000"></textarea></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mDevolver">Cancelar</button><button type="submit" class="btn btn--no">Devolver al estudiante</button></div>
+    </form></div></div>
+{% endif %}{% endblock %}

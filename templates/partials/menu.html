@@ -1,0 +1,9 @@
+{# Menú lateral: los módulos de cada rol se definen en core/menu.py #}
+<aside class="sidebar">
+      <div class="menu__head"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>Menú</div>
+      <nav class="menu">
+        {% for m in menu %}<a href="{{ m.url }}" class="menu__item{% if m.activo %} is-active{% endif %}"><svg viewBox="0 0 24 24" aria-hidden="true">{{ m.icono|safe }}</svg><span>{{ m.nombre }}</span></a>
+        {% endfor %}
+      </nav>
+      <div class="sidebar__footer"><a href="{% url 'logout' %}" class="logout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></svg><span>Cerrar sesión</span></a></div>
+    </aside>

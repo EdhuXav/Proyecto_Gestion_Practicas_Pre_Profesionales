@@ -1,0 +1,32 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Formatos y feriados{% endblock %}
+{% block contenido %}
+        <section class="card"><div class="list-head"><h3>Formatos oficiales</h3></div><div class="table-wrap"><table class="table">
+          <thead><tr><th>Documento</th><th>Archivo</th><th class="c">Actualizado</th><th class="c">Acciones</th></tr></thead>
+          <tbody>{% for tipo, nombre, f in formatos %}<tr><td>{{ nombre }}</td><td>{% if f %}<a class="link" href="{% url 'formato_descargar' tipo %}">{{ f.nombre_archivo }}</a>{% else %}<span class="muted">Sin formato cargado</span>{% endif %}</td><td class="c">{% if f %}{{ f.actualizado_en|date:"d/m/Y" }}<span class="sub">{{ f.actualizado_por }}</span>{% endif %}</td>
+            <td class="c">{% if not solo_lectura %}<div class="row-actions"><button type="button" class="btn-edit" data-fill-modal="mFormato" data-f-tipo="{{ tipo }}" data-f-texto="{{ nombre }}">{% if f %}Actualizar{% else %}Subir{% endif %}</button>{% if f %}<form method="post" class="inline-form" onsubmit="return confirm('¿Quitar este formato?')">{% csrf_token %}<input type="hidden" name="action" value="quitar" /><input type="hidden" name="tipo" value="{{ tipo }}" /><button type="submit" class="btn">Quitar</button></form>{% endif %}</div>{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>
+        <section class="card"><div class="list-head"><h3>Feriados</h3>{% if not solo_lectura %}<button type="button" class="btn-fill" data-modal-open="mFeriado">Agregar feriado</button>{% endif %}</div><div class="table-wrap"><table class="table">
+          <thead><tr><th class="c">Fecha</th><th>Feriado</th><th class="c">Acciones</th></tr></thead>
+          <tbody>{% for f in feriados %}<tr><td class="c">{{ f.fecha|date:"D d/m/Y" }}</td><td>{{ f.nombre }}</td><td class="c">{% if not solo_lectura %}<form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="action" value="quitar_feriado" /><input type="hidden" name="fecha" value="{{ f.fecha|date:"Y-m-d" }}" /><button type="submit" class="btn">Quitar</button></form>{% endif %}</td></tr>{% empty %}<tr><td colspan="3" class="empty">No hay feriados registrados.</td></tr>{% endfor %}</tbody></table></div>
+          <p class="summary">Las planificaciones de 240 horas no cuentan estos días. Confirma cada año los traslados oficiales.</p></section>
+{% endblock %}
+{% block modales %}{% if not solo_lectura %}
+  <div class="modal-backdrop" id="mFormato" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mFormatoT">
+    <div class="modal-head"><h3 id="mFormatoT">Subir formato oficial</h3><button type="button" class="modal-close" data-modal-close="mFormato" aria-label="Cerrar">&times;</button></div>
+    <form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="subir" /><input type="hidden" name="tipo" data-campo="tipo" />
+      <p class="modal-text"><b data-campo="texto"></b></p><div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c84">Archivo PDF o Word</label><input type="file" id="c84" name="archivo" required accept=".pdf,.doc,.docx" /><span class="help">Máximo 5 MB. Los estudiantes lo descargan desde "Mis documentos".</span></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mFormato">Cancelar</button><button type="submit" class="btn-fill">Subir formato</button></div>
+    </form></div></div>
+
+  <div class="modal-backdrop" id="mFeriado" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mFeriadoT">
+    <div class="modal-head"><h3 id="mFeriadoT">Agregar feriado</h3><button type="button" class="modal-close" data-modal-close="mFeriado" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="feriado" />
+      <div class="modal-grid">
+        <div class="modal-field"><label for="c85">Fecha</label><input type="date" id="c85" name="fecha" data-campo="fecha" required /></div>
+        <div class="modal-field"><label for="c86">Nombre</label><input type="text" id="c86" name="nombre" data-campo="nombre" required maxlength="80" /></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mFeriado">Cancelar</button><button type="submit" class="btn-fill">Guardar</button></div>
+    </form></div></div>
+{% endif %}{% endblock %}

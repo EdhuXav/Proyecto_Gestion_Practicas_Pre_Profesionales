@@ -1,0 +1,25 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Resoluciones{% endblock %}
+{% block contenido %}
+        <div class="bar">{% include "partials/buscador.html" with busca="Buscar estudiante, memo o resolución..." %}<div class="filter"><label for="f-grupo">Mostrar:</label><select id="f-grupo" data-filter="grupo"><option value="">Todas</option><option value="pendiente">Por emitir</option><option value="inicio">De inicio</option><option value="fin">De fin</option></select><svg class="chev ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div></div>
+        <section class="card"><div class="table-wrap"><table class="table">
+          <thead><tr><th>Estudiante</th><th>Lugar</th><th class="c">Tipo</th><th>Memo</th><th>Resolución</th><th class="c">Acciones</th></tr></thead>
+          <tbody>{% for p in pendientes %}<tr data-row data-grupo="pendiente"><td class="student"><strong>{{ p }}</strong><span>{{ p.cedula }}</span></td><td>{{ p.lugar }}</td><td class="c">{% if p.estado == 'memo_fin' %}{% if p.modalidad == 'ayudantia' %}Reconocimiento{% else %}Fin{% endif %}{% else %}Inicio{% endif %}</td>
+            <td>{% if p.estado == 'memo_fin' %}{{ p.memo_fin.numero|default:"No requiere" }}{% else %}{{ p.memo_inicio.numero }}{% endif %}</td><td><span class="tag tag--warn">Por emitir</span></td>
+            <td class="c"><div class="row-actions"><a class="btn" href="{% url 'expediente' p.id %}">Revisar expediente</a>{% if not solo_lectura %}<button type="button" class="btn-fill" data-fill-modal="mEmitir" data-f-practica_id="{{ p.id }}" data-f-texto="{% if p.estado == 'memo_fin' %}Resolución de fin{% else %}Resolución de inicio{% endif %} de {{ p }} en {{ p.lugar }}" data-f-numero="" data-f-fecha="{{ hoy|date:"Y-m-d" }}">Emitir</button>{% endif %}</div></td></tr>{% endfor %}
+          {% for r in emitidas %}<tr data-row data-grupo="{{ r.tipo }}"><td class="student"><strong>{{ r.practica }}</strong><span>{{ r.practica.cedula }}</span></td><td>{{ r.practica.lugar }}</td><td class="c">{% if r.tipo == 'fin' %}{% if r.practica.modalidad == 'ayudantia' %}Reconocimiento{% else %}Fin{% endif %}{% else %}Inicio{% endif %}</td><td>{% if r.tipo == 'fin' %}{{ r.practica.memo_fin.numero|default:"No requiere" }}{% else %}{{ r.practica.memo_inicio.numero }}{% endif %}</td><td><b>{{ r.numero }}</b><span class="sub">{{ r.fecha|date:"d/m/Y" }}</span></td>
+            <td class="c"><div class="row-actions"><a class="btn btn--pdf" href="{% url 'resolucion_descargar' r.id %}" target="_blank" rel="noopener">Ver PDF</a><a class="btn" href="{% url 'expediente' r.practica_id %}">Expediente</a></div></td></tr>{% endfor %}
+          {% if not pendientes and not emitidas %}<tr><td colspan="6" class="empty">Aún no hay memos por atender ni resoluciones emitidas en este período.</td></tr>{% endif %}</tbody></table><p class="empty" data-empty hidden>No hay resultados con esos filtros.</p></div></section>
+        <p class="footnote">Cada resolución es individual. Descárgala en PDF para enviarla al estudiante por Quipux.</p>
+{% endblock %}
+{% block modales %}{% if not solo_lectura %}
+  <div class="modal-backdrop" id="mEmitir" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mEmitirT">
+    <div class="modal-head"><h3 id="mEmitirT">Emitir resolución</h3><button type="button" class="modal-close" data-modal-close="mEmitir" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="emitir" /><input type="hidden" name="practica_id" data-campo="practica_id" />
+      <p class="modal-text" data-campo="texto"></p><div class="modal-grid">
+        <div class="modal-field"><label for="c82">Número de resolución</label><input type="text" id="c82" name="numero" data-campo="numero" required maxlength="60" /></div>
+        <div class="modal-field"><label for="c83">Fecha</label><input type="date" id="c83" name="fecha" data-campo="fecha" required max="{{ hoy|date:"Y-m-d" }}" /></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mEmitir">Cancelar</button><button type="submit" class="btn-fill">Emitir resolución</button></div>
+    </form></div></div>
+{% endif %}{% endblock %}

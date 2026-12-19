@@ -1,0 +1,50 @@
+{% extends "base_sigpp.html" %}{% load static %}
+{% block titulo %}Inicio{% endblock %}
+{% block clase %}page-dashboard{% endblock %}
+{% block lateral %}<aside class="sidebar sidebar--aviso">
+      <img src="{% static 'img/paepp.jpeg' %}" alt="Logo PAEPP" />
+      <h2>Universidad Técnica Estatal de Quevedo</h2>
+      <p>Plataforma de Asignación y Evaluación de Prácticas Preprofesionales (PAEPP)</p>
+      {% with p=periodo_global %}{% if p %}<div class="aviso__per"><b>Período {{ p.nombre }}</b><span>{{ p.fecha_inicio|date:"d/m/Y" }} al {{ p.fecha_fin|date:"d/m/Y" }}</span></div>{% endif %}{% endwith %}
+    </aside>{% endblock %}
+{% block ruta %}{% endblock %}
+{% block derecha %}<label class="buscar"><input type="search" id="buscarModulo" placeholder="Buscar..." aria-label="Buscar módulo" autocomplete="off" /><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg></label>{% endblock %}
+{% block cabecera %}<section class="saludo"><h1>Hola, {{ usuario_actual.nombres|default:"bienvenido" }}</h1><p>Elige un módulo para comenzar. Marca con <svg viewBox="0 0 24 24" width="14" height="14" aria-label="estrella"><path d="M12 2.5l2.9 6.2 6.8.9-5 4.7 1.3 6.7-6-3.3-6 3.3 1.3-6.7-5-4.7 6.8-.9z"/></svg> los que más usas.</p></section>{% endblock %}
+{% block contenido %}
+        {% if usuario_actual.rol == 'estudiante' %}{% if practica %}
+        <section class="card"><h3>Avance de tus prácticas</h3>
+          {% if practica.estado != 'retirado' %}<ol class="stepper">{% for x in pasos %}<li class="{{ x.clase }}" data-n="{{ x.n }}">{{ x.nombre }}</li>{% endfor %}</ol>{% endif %}
+          <div class="insight{% if practica.estado == 'finalizado' %} insight--ok{% elif practica.estado == 'retirado' %} insight--bad{% endif %}">{{ siguiente }} <a class="link" href="{{ siguiente_url }}">Ir ahora</a></div>
+        </section>
+        {% else %}<div class="notice" role="status"><div><strong>Aún no estás en el listado de prácticas de este período.</strong> La coordinación lo elabora con el reporte de matriculados del SGA. Si cumples los requisitos y no apareces, comunícate con la Coordinación de Carrera.</div></div>{% endif %}{% endif %}
+        <section class="mods" id="modulos" aria-label="Módulos">
+          {% for m in menu %}{% if not m.activo %}<article class="mod" data-mod="{{ m.clave }}"><button type="button" class="mod__star" aria-label="Marcar {{ m.nombre }} como favorito" aria-pressed="false"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 2.5l2.9 6.2 6.8.9-5 4.7 1.3 6.7-6-3.3-6 3.3 1.3-6.7-5-4.7 6.8-.9z"/></svg></button><a href="{{ m.url }}"><span class="mod__ico"><svg viewBox="0 0 24 24" width="40" height="40" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{{ m.icono|safe }}</svg></span><strong>{{ m.nombre }}</strong><small>{{ m.desc }}</small></a></article>
+          {% endif %}{% endfor %}
+        </section>
+        <p class="empty" id="sinModulos" hidden>No hay módulos con ese nombre.</p>
+        {% if kpis %}
+        <h2 class="bloque">Resumen</h2>
+        <div class="kpis">{% for nombre, valor, nota, clase in kpis %}<div class="kpi{% if clase %} kpi--{{ clase }}{% endif %}"><span>{{ nombre }}</span><strong>{{ valor }}</strong><small>{{ nota }}</small></div>{% endfor %}</div>
+        <div class="dgrid">
+          <section class="dcard{% if not barras %} wide{% endif %}"><h3>Pendientes</h3><p class="sub2">Lo que requiere tu atención en este período.</p>
+            <ul class="dlist">{% for nombre, detalle, n, url in pendientes %}<li><div><b>{{ nombre }}</b><small>{% if usuario_actual.rol != 'estudiante' %}{{ n }} {% endif %}{{ detalle }}</small></div><a class="link" href="{{ url }}">Revisar</a></li>{% empty %}<li><div><small>No tienes pendientes.</small></div></li>{% endfor %}</ul></section>
+          {% if barras %}<section class="dcard"><h3>Estudiantes por etapa</h3><p class="sub2">Estado de los expedientes del período.</p><div id="gEtapas"></div></section>{% endif %}
+        </div>
+        {% endif %}
+        {% if usuario_actual.rol == 'estudiante' and not solo_lectura %}<p class="footnote">¿Hay un error en tus datos? <button type="button" class="btn" data-modal-open="mCorreccion">Solicitar corrección</button></p>{% endif %}
+{% endblock %}
+{% block modales %}{% if usuario_actual.rol == 'estudiante' and not solo_lectura %}
+  <div class="modal-backdrop" id="mCorreccion" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mCorreccionT">
+    <div class="modal-head"><h3 id="mCorreccionT">Solicitar corrección de datos</h3><button type="button" class="modal-close" data-modal-close="mCorreccion" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="solicitar_correccion" />
+      <div class="modal-grid">
+        <div class="modal-field"><label for="c1">Dato a corregir</label><select id="c1" name="campo" data-campo="campo" required>{% for k, v in campos.items %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div><div class="modal-field" data-c="texto"><label for="cValor">Valor correcto</label><input type="text" id="cValor" name="valor_nuevo" maxlength="80" /></div><div class="modal-field" data-c="carrera" hidden><label for="cCarrera">Carrera correcta</label><select id="cCarrera" name="carrera_nueva">{% for c in carreras %}<option value="{{ c.id }}">{{ c.nombre }}</option>{% endfor %}</select></div>
+        <div class="modal-field modal-field--full"><label for="c2">Justificación</label><textarea id="c2" name="justificacion" data-campo="justificacion" required minlength="10" maxlength="2000"></textarea></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mCorreccion">Cancelar</button><button type="submit" class="btn-fill">Enviar solicitud</button></div>
+    </form></div></div>
+{% endif %}{% endblock %}
+{% block scripts %}<script src="{% static 'js/dashboard.js' %}?v={{ version_estaticos }}"></script>
+  {% if barras %}{{ barras|json_script:"datosEtapas" }}<script>SGPP.bars('gEtapas', JSON.parse(document.getElementById('datosEtapas').textContent));</script>{% endif %}
+  <script>(function () { var s = document.querySelector('#mCorreccion [name=campo]'); if (s) s.addEventListener('change', function () {
+    document.querySelectorAll('#mCorreccion [data-c]').forEach(function (d) { d.hidden = (d.getAttribute('data-c') === 'carrera') !== (s.value === 'carrera'); }); }); })();</script>{% endblock %}

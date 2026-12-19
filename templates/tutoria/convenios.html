@@ -1,0 +1,54 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Convenios{% endblock %}
+{% block contenido %}
+        {% if alertas and not solo_lectura %}<div class="insight" role="status"><b>Por vencer:</b> {% for c in alertas %}{{ c.empresa.nombre }} ({{ c.dias }} día{{ c.dias|pluralize }}){% if not forloop.last %}, {% endif %}{% endfor %}.</div>{% endif %}
+        <div class="bar">{% include "partials/buscador.html" with busca="Buscar empresa..." %}<div class="filter"><label for="f-estado">Estado:</label><select id="f-estado" data-filter="estado"><option value="">Todos</option>{% for k, v in estados %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><svg class="chev ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div><div class="filter"><label for="f-tipo">Tipo:</label><select id="f-tipo" data-filter="tipo"><option value="">Todos</option><option value="especifico">Específico</option><option value="marco">Marco</option></select><svg class="chev ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
+          {% if puede_editar and not solo_lectura %}<div class="bar-actions"><button type="button" class="btn-fill" data-modal-open="mNuevo">Nuevo convenio</button></div>{% endif %}</div>
+        <section class="card"><div class="table-wrap"><table class="table">
+          <thead><tr><th>Empresa</th><th class="c">Tipo</th><th class="c">Apertura</th><th class="c">Cierre</th><th class="c">Cupos usados</th><th class="c">Estado</th>{% if puede_editar and not solo_lectura %}<th class="c">Acciones</th>{% endif %}</tr></thead>
+          <tbody>{% for c in convenios %}<tr data-row data-estado="{{ c.estado }}" data-tipo="{{ c.tipo }}" data-search="{{ c.empresa.nombre|lower }}">
+            <td class="student"><strong>{{ c.empresa.nombre }}</strong><span>{{ c.empresa.ciudad }}</span></td><td class="c">{{ c.get_tipo_display }}</td>
+            <td class="c">{{ c.fecha_inicio|date:"d/m/Y" }}</td><td class="c">{{ c.fecha_fin|date:"d/m/Y" }}</td>
+            <td class="c">{% if c.cupos %}{{ c.usados }} de {{ c.cupos }}{% else %}{{ c.usados }} (sin límite){% endif %}</td>
+            <td class="c">{% include "partials/estado_convenio.html" with x=c.estado %}</td>
+            {% if puede_editar and not solo_lectura %}<td class="c"><div class="row-actions"><button type="button" class="btn-edit" data-fill-modal="mEditar" data-f-convenio_id="{{ c.id }}" data-f-empresa="{{ c.empresa.nombre }}" data-f-tipo="{{ c.tipo }}" data-f-cupos="{{ c.cupos|default:"" }}" data-f-inicio="{{ c.fecha_inicio|date:"Y-m-d" }}" data-f-fin="{{ c.fecha_fin|date:"Y-m-d" }}">Editar</button>{% if c.estado == 'vencido' or c.estado == 'porvencer' %}<button type="button" class="btn" data-fill-modal="mRenovar" data-f-empresa_id="{{ c.empresa_id }}" data-f-empresa="{{ c.empresa.nombre }}" data-f-tipo="{{ c.tipo }}" data-f-cupos="{{ c.cupos|default:"" }}" data-f-inicio="" data-f-fin="">Renovar</button>{% endif %}</div></td>{% endif %}</tr>
+          {% empty %}<tr><td colspan="7" class="empty">Aún no hay convenios registrados.</td></tr>{% endfor %}</tbody></table><p class="empty" data-empty hidden>No hay resultados con esos filtros.</p></div></section>
+{% endblock %}
+{% block modales %}{% if puede_editar and not solo_lectura %}
+  <div class="modal-backdrop" id="mNuevo" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mNuevoT">
+    <div class="modal-head"><h3 id="mNuevoT">Nuevo convenio</h3><button type="button" class="modal-close" data-modal-close="mNuevo" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="crear" />
+      <div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c27">Empresa</label><select id="c27" name="empresa_id" data-campo="empresa_id" required><option value="">Selecciona una empresa</option>{% for e in empresas %}<option value="{{ e.id }}">{{ e.nombre }}</option>{% endfor %}</select></div>
+        <div class="modal-field"><label for="c28">Tipo de convenio</label><select id="c28" name="tipo" data-campo="tipo" required><option value="especifico">Específico (instituciones pequeñas)</option><option value="marco">Marco (GAD, municipios, instituciones grandes)</option></select></div>
+        <div class="modal-field"><label for="c29">Cupos por período</label><input type="number" id="c29" name="cupos" data-campo="cupos" min="1" max="500" /><span class="help">Déjalo vacío si la empresa no pone límite.</span></div>
+        <div class="modal-field"><label for="c30">Fecha de apertura</label><input type="date" id="c30" name="inicio" data-campo="inicio" required /></div>
+        <div class="modal-field"><label for="c31">Fecha de cierre</label><input type="date" id="c31" name="fin" data-campo="fin" required /></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mNuevo">Cancelar</button><button type="submit" class="btn-fill">Guardar</button></div>
+    </form></div></div>
+
+  <div class="modal-backdrop" id="mEditar" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mEditarT">
+    <div class="modal-head"><h3 id="mEditarT">Editar convenio</h3><button type="button" class="modal-close" data-modal-close="mEditar" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="editar" /><input type="hidden" name="convenio_id" data-campo="convenio_id" />
+      <p class="modal-text"><b data-campo="empresa"></b></p><div class="modal-grid">
+        <div class="modal-field"><label for="c32">Tipo de convenio</label><select id="c32" name="tipo" data-campo="tipo" required><option value="especifico">Específico (instituciones pequeñas)</option><option value="marco">Marco (GAD, municipios, instituciones grandes)</option></select></div>
+        <div class="modal-field"><label for="c33">Cupos por período</label><input type="number" id="c33" name="cupos" data-campo="cupos" min="1" max="500" /><span class="help">Déjalo vacío si la empresa no pone límite.</span></div>
+        <div class="modal-field"><label for="c34">Fecha de apertura</label><input type="date" id="c34" name="inicio" data-campo="inicio" required /></div>
+        <div class="modal-field"><label for="c35">Fecha de cierre</label><input type="date" id="c35" name="fin" data-campo="fin" required /></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mEditar">Cancelar</button><button type="submit" class="btn-fill">Guardar</button></div>
+    </form></div></div>
+
+  <div class="modal-backdrop" id="mRenovar" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mRenovarT">
+    <div class="modal-head"><h3 id="mRenovarT">Renovar convenio</h3><button type="button" class="modal-close" data-modal-close="mRenovar" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="crear" /><input type="hidden" name="empresa_id" data-campo="empresa_id" />
+      <p class="modal-text">Se registra un convenio nuevo para <b data-campo="empresa"></b>; el anterior queda en el historial.</p><div class="modal-grid">
+        <div class="modal-field"><label for="c36">Tipo de convenio</label><select id="c36" name="tipo" data-campo="tipo" required><option value="especifico">Específico (instituciones pequeñas)</option><option value="marco">Marco (GAD, municipios, instituciones grandes)</option></select></div>
+        <div class="modal-field"><label for="c37">Cupos por período</label><input type="number" id="c37" name="cupos" data-campo="cupos" min="1" max="500" /><span class="help">Déjalo vacío si la empresa no pone límite.</span></div>
+        <div class="modal-field"><label for="c38">Fecha de apertura</label><input type="date" id="c38" name="inicio" data-campo="inicio" required /></div>
+        <div class="modal-field"><label for="c39">Fecha de cierre</label><input type="date" id="c39" name="fin" data-campo="fin" required /></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mRenovar">Cancelar</button><button type="submit" class="btn-fill">Registrar renovación</button></div>
+    </form></div></div>
+{% endif %}{% endblock %}

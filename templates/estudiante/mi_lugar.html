@@ -1,0 +1,77 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Mi lugar de prácticas{% endblock %}
+{% block contenido %}
+        {% if elige %}
+        {% if p.estado == 'preferencia' %}<div class="insight insight--ok"><b>Preferencia enviada:</b> {% if p.preferencia == 'convenio' %}{{ p.pref_empresa.nombre }}{% elif p.preferencia == 'nueva' %}propones otra empresa{% else %}que decida la tutora{% endif %}. La tutora de prácticas te asignará el lugar; mientras tanto puedes cambiarla.</div>{% endif %}
+        <div class="bar">{% include "partials/buscador.html" with busca="Buscar por nombre, actividad o sector..." %}{% if not solo_lectura %}<div class="bar-actions"><button type="button" class="btn" data-modal-open="mNueva">Proponer otra empresa</button><button type="button" class="btn" data-modal-open="mTutora">Que decida la tutora</button><button type="button" class="btn" data-modal-open="mAyudantia">Canjear ayudantía de cátedra</button></div>{% endif %}</div>
+        <div class="companies" style="margin-top:16px">{% for e in lugares %}<article class="company{% if p.pref_empresa_id == e.id %} is-sel{% endif %}" data-row>
+          <div class="company__top"><div><h4>{{ e.nombre }}</h4><p>{{ e.sector }}, {{ e.ciudad }}</p></div></div>
+          <div class="company__meta">{% if e.es_interna %}Departamento de la universidad{% elif e.libres is None %}Sin límite de cupos{% else %}{{ e.libres }} cupo{{ e.libres|pluralize }} libre{{ e.libres|pluralize }}{% endif %}<span class="sub">{{ e.actividad|default:"Actividad por registrar" }}</span><span class="sub">{{ e.direccion|default:"" }}</span></div>
+          {% if not solo_lectura %}<button type="button" class="company__btn" data-fill-modal="mElegir" data-f-empresa_id="{{ e.id }}" data-f-empresa="{{ e.nombre }}" data-f-detalle="">{% if p.pref_empresa_id == e.id %}Elegida{% else %}Elegir{% endif %}</button>{% endif %}</article>
+          {% empty %}<p class="empty">Todavía no hay lugares con convenio vigente. Puedes proponer una empresa o pedir que decida la tutora.</p>{% endfor %}</div>
+        <p class="footnote">Si hay más interesados que cupos, la tutora decide según tu lugar de residencia y tus características.</p>
+        {% else %}
+        <div class="dgrid"><section class="dcard wide"><h3>{% if p.modalidad == 'ayudantia' %}Ayudantía de cátedra{% elif p.empresa %}{{ p.empresa.nombre }}{% else %}Lugar de prácticas{% endif %}</h3><ul class="dlist">
+          <li><div><b>Estado</b></div>{% include "partials/estado.html" %}</li>
+          {% if p.estado == 'retirado' %}<li><div><b>Motivo</b><small>{{ p.motivo_retiro|default:"" }}</small></div></li>{% endif %}
+          {% if p.modalidad == 'ayudantia' %}<li><div><b>Canje de horas</b><small>Se reconocen {{ p.horas_totales }} horas de prácticas con tu certificación de ayudantía.</small></div><a class="link" href="{% url 'mis_documentos' %}">Ver certificación</a></li>
+          {% elif p.empresa %}<li><div><b>A qué se dedica</b><small>{{ p.empresa.actividad|default:"" }}</small></div></li>
+          <li><div><b>Dirección</b><small>{{ p.empresa.direccion|default:"" }}, {{ p.empresa.sector }}, {{ p.empresa.ciudad }}</small></div></li>
+          <li><div><b>Tutor laboral</b><small>{{ p.tutor_laboral }} &bull; {{ p.tutor_laboral.correo }}</small></div></li>
+          <li><div><b>Tutoría de prácticas</b><small>{{ p.asignado_por }} &bull; {{ p.asignado_por.correo }}</small></div></li>
+          <li><div><b>Horario</b><small>{{ horario }}, desde las {{ p.hora_entrada|time:"H:i" }}, {{ p.horas_diarias }} horas diarias</small></div></li>
+          <li><div><b>Fechas</b><small>Del {{ p.fecha_inicio|date:"d/m/Y" }} al {{ p.fecha_fin|date:"d/m/Y" }}: {{ p.horas_totales }} horas</small></div><a class="link" href="{% url 'mi_plan' %}">Ver planificación</a></li>{% endif %}</ul></section></div>
+        {% endif %}
+        {% if not solo_lectura %}<div class="row-actions" style="justify-content:flex-start">{% if p.estado == 'ayudantia' %}<form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="action" value="volver" /><button type="submit" class="btn">Retirar el pedido y elegir una empresa</button></form>{% endif %}{% if puede_rechazar %}<button type="button" class="btn btn--no" data-modal-open="mRechazar">No realizaré las prácticas</button>{% endif %}</div>{% endif %}
+{% endblock %}
+{% block modales %}{% if not solo_lectura %}{% if elige %}
+  <div class="modal-backdrop" id="mElegir" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mElegirT">
+    <div class="modal-head"><h3 id="mElegirT">Elegir lugar de prácticas</h3><button type="button" class="modal-close" data-modal-close="mElegir" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="preferir" /><input type="hidden" name="empresa_id" data-campo="empresa_id" /><input type="hidden" name="preferencia" value="convenio" />
+      <p class="modal-text"><b data-campo="empresa"></b></p><div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c87">Motivo o comentario (opcional)</label><textarea id="c87" name="detalle" data-campo="detalle" maxlength="1000"></textarea><span class="help">Por ejemplo, la cercanía a tu domicilio o la seguridad del traslado.</span></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mElegir">Cancelar</button><button type="submit" class="btn-fill">Enviar preferencia</button></div>
+    </form></div></div>
+
+  <div class="modal-backdrop" id="mNueva" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mNuevaT">
+    <div class="modal-head"><h3 id="mNuevaT">Proponer otra empresa</h3><button type="button" class="modal-close" data-modal-close="mNueva" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="preferir" /><input type="hidden" name="preferencia" value="nueva" />
+      <p class="modal-text">La tutora gestionará el convenio con la empresa antes de asignarte.</p><div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c88">Nombre de la empresa</label><input type="text" id="c88" name="empresa" data-campo="empresa" required minlength="3" maxlength="150" /></div>
+        <div class="modal-field"><label for="c89">Dirección</label><input type="text" id="c89" name="direccion" data-campo="direccion" required maxlength="200" /></div>
+        <div class="modal-field"><label for="c90">Persona de contacto y teléfono</label><input type="text" id="c90" name="contacto" data-campo="contacto" required minlength="5" maxlength="200" /></div>
+        <div class="modal-field modal-field--full"><label for="c91">A qué se dedica y por qué la propones</label><textarea id="c91" name="detalle" data-campo="detalle" maxlength="1000"></textarea></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mNueva">Cancelar</button><button type="submit" class="btn-fill">Enviar propuesta</button></div>
+    </form></div></div>
+
+  <div class="modal-backdrop" id="mTutora" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mTutoraT">
+    <div class="modal-head"><h3 id="mTutoraT">Que decida la tutora</h3><button type="button" class="modal-close" data-modal-close="mTutora" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="preferir" /><input type="hidden" name="preferencia" value="tutora" />
+      <div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c92">Comentario (opcional)</label><textarea id="c92" name="detalle" data-campo="detalle" maxlength="1000"></textarea><span class="help">Cuéntale dónde vives o qué horario tienes.</span></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mTutora">Cancelar</button><button type="submit" class="btn-fill">Enviar</button></div>
+    </form></div></div>
+
+  <div class="modal-backdrop" id="mAyudantia" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mAyudantiaT">
+    <div class="modal-head"><h3 id="mAyudantiaT">Canjear ayudantía de cátedra</h3><button type="button" class="modal-close" data-modal-close="mAyudantia" aria-label="Cerrar">&times;</button></div>
+    <form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="ayudantia" />
+      <div class="modal-grid">
+        <div class="modal-field"><label for="c93">Horas certificadas</label><input type="number" id="c93" name="horas" data-campo="horas" required min="{{ p.horas_totales }}" max="5000" /><span class="help">Debe cubrir al menos {{ p.horas_totales }} horas.</span></div>
+        <div class="modal-field"><label for="c94">Certificación en PDF</label><input type="file" id="c94" name="archivo" required accept="application/pdf,.pdf" /></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mAyudantia">Cancelar</button><button type="submit" class="btn-fill">Enviar a revisión</button></div>
+    </form></div></div>
+{% endif %}
+{% if puede_rechazar %}
+  <div class="modal-backdrop" id="mRechazar" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mRechazarT">
+    <div class="modal-head"><h3 id="mRechazarT">No realizaré las prácticas</h3><button type="button" class="modal-close" data-modal-close="mRechazar" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="rechazar" />
+      <p class="modal-text">Saldrás del listado de este período. Solo la coordinación puede reactivarte.</p><div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c95">Motivo</label><textarea id="c95" name="motivo" data-campo="motivo" required minlength="10" maxlength="2000"></textarea><span class="help">Salud, trabajo u otro motivo.</span></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mRechazar">Cancelar</button><button type="submit" class="btn btn--no">Confirmar</button></div>
+    </form></div></div>
+{% endif %}{% endif %}{% endblock %}

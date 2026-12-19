@@ -1,0 +1,33 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SIGPP - {% block titulo %}Prácticas laborales{% endblock %}</title>
+  <link rel="stylesheet" href="{% static 'css/sgpp.css' %}?v={{ version_estaticos }}" />
+</head>
+<body class="{% block clase %}{% endblock %}">
+  {% include "partials/topbar.html" %}
+  <div class="layout">
+    {% block lateral %}{% include "partials/menu.html" %}{% endblock %}
+    <div class="main">
+      <header class="page-header">
+        <div><nav class="crumbs" aria-label="Ruta"><a href="{{ inicio_url }}">Inicio</a><span>/</span>{% block ruta %}{% for m in menu %}{% if m.activo %}<a href="{{ m.url }}" aria-current="page">{{ m.nombre }}</a><span>/</span>{% endif %}{% endfor %}{% endblock %}</nav></div>
+        <div class="ph__right">{% block derecha %}<a class="btn-back" href="{{ inicio_url }}"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg> Atrás</a>{% endblock %}</div>
+      </header>
+      <main class="content">
+        {% block cabecera %}{% for m in menu %}{% if m.activo %}
+        <section class="hero"><span class="hero__ico"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true">{{ m.icono|safe }}</svg></span><div><h1>{{ m.nombre }}</h1><p>{% block descripcion %}{{ m.desc }}{% endblock %}</p></div></section>
+        {% endif %}{% endfor %}{% endblock %}
+        {% include "partials/solo_lectura.html" %}
+        {% include "partials/mensajes.html" %}
+        {% block contenido %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  {% block modales %}{% endblock %}
+  {% include "partials/footer.html" %}
+  {% block scripts %}{% endblock %}
+  <script src="{% static 'js/app.js' %}?v={{ version_estaticos }}"></script>
+</body>
+</html>

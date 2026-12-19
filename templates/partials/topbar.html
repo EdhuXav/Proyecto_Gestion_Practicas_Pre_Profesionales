@@ -1,0 +1,27 @@
+{# Barra superior verde: marca, notificaciones, período y usuario. #}
+<header class="topbar">
+  <a class="topbar__brand" href="{{ inicio_url }}"><b>SIGPP</b><span>Sistema de Gestión de Prácticas Preprofesionales</span></a>
+  {% if usuario_nombre %}
+  <div class="topbar__right">
+    {% if usuario_actual.rol == 'coordinador' %}<a class="bell" href="{% url 'coordinacion_notificaciones' %}" aria-label="Notificaciones">{% else %}<button type="button" class="bell" aria-label="Notificaciones">{% endif %}<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 0 0 4 0"/></svg><i></i>{% if usuario_actual.rol == 'coordinador' %}</a>{% else %}</button>{% endif %}
+    {% with p=periodo_global %}{% if p and puede_elegir_periodo %}
+    <details class="user per">
+      <summary class="topbar__chip" aria-label="Cambiar período. Período actual: {{ p.nombre }}"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>{{ p.nombre }}</span>{% if solo_lectura %}<em>Solo lectura</em>{% endif %}<svg class="user__chev" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+      <form class="user__menu per__menu" method="post" action="{% url 'elegir_periodo' %}">
+        {% csrf_token %}<input type="hidden" name="volver" value="{{ request.path }}" />
+        {% for x in periodos_globales %}
+        <button type="submit" name="periodo_id" value="{{ x.id }}"{% if x.id == p.id %} class="is-on" aria-current="true"{% endif %}><b>{{ x.nombre }}</b><span>{{ x.fecha_inicio|date:"d/m/Y" }} al {{ x.fecha_fin|date:"d/m/Y" }} &bull; {{ x.estado|capfirst }}</span></button>
+        {% endfor %}
+      </form>
+    </details>
+    {% elif p %}<span class="topbar__chip"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>{{ p.nombre }}</span>{% endif %}{% endwith %}
+    <details class="user">
+      <summary><span class="user__avatar">{{ usuario_inicial|default:'U' }}</span><span class="user__txt"><strong>{{ usuario_nombre }}</strong><span>{{ usuario_rol_label }}</span></span><svg class="user__chev" viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary>
+      <div class="user__menu">
+        <a href="{{ inicio_url }}">Inicio</a>
+        <a href="{% url 'logout' %}">Cerrar sesión</a>
+      </div>
+    </details>
+  </div>
+  {% endif %}
+</header>

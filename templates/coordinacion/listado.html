@@ -1,0 +1,39 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Estudiantes habilitados{% endblock %}
+{% block contenido %}
+        <div class="bar">{% include "partials/buscador.html" with busca="Buscar estudiante o cédula..." %}<div class="filter"><label for="f-enviado">Listado:</label><select id="f-enviado" data-filter="enviado"><option value="">Todos</option><option value="0">Por enviar</option><option value="1">Enviados</option></select><svg class="chev ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
+          {% if not solo_lectura %}<div class="bar-actions"><button type="button" class="btn" data-modal-open="mImportar">Importar del SGA</button><button type="button" class="btn" data-modal-open="mAgregar">Agregar estudiante</button>
+            <form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="action" value="enviar" /><button type="submit" class="btn-fill"{% if not por_enviar %} disabled{% endif %}>Enviar a la tutora ({{ por_enviar }})</button></form></div>{% endif %}</div>
+        <section class="card"><div class="table-wrap"><table class="table">
+          <thead><tr><th>Estudiante</th><th>Carrera</th><th class="c">Semestre</th><th class="c">Asignatura requerida</th><th class="c">Cuenta</th><th class="c">Listado</th><th class="c">Estado</th><th class="c">Acciones</th></tr></thead>
+          <tbody>{% for p in practicas %}<tr data-row data-enviado="{% if p.enviado_en %}1{% else %}0{% endif %}"><td class="student"><strong>{{ p }}</strong><span>{{ p.cedula }} {{ p.correo|default:"" }}</span></td><td>{{ p.carrera.nombre }}</td><td class="c">{{ p.semestre }}</td><td class="c">{{ p.get_condicion_display }}</td>
+            <td class="c">{% if p.estudiante_id %}<span class="tag tag--ok">Registrado</span>{% else %}<span class="tag">Sin cuenta</span>{% endif %}</td><td class="c">{% if p.enviado_en %}Enviado<span class="sub">{{ p.enviado_en|date:"d/m/Y" }}</span>{% else %}<span class="tag tag--warn">Por enviar</span>{% endif %}</td><td class="c">{% include "partials/estado.html" %}</td>
+            <td class="c"><div class="row-actions"><a class="btn" href="{% url 'expediente' p.id %}">Expediente</a>{% if p.estado == 'habilitado' and not solo_lectura %}<form method="post" class="inline-form" onsubmit="return confirm('¿Quitar a este estudiante del listado?')">{% csrf_token %}<input type="hidden" name="action" value="quitar" /><input type="hidden" name="practica_id" value="{{ p.id }}" /><button type="submit" class="btn btn--no">Quitar</button></form>{% endif %}</div></td></tr>
+          {% empty %}<tr><td colspan="8" class="empty">Aún no hay estudiantes habilitados en este período. Impórtalos desde el reporte del SGA.</td></tr>{% endfor %}</tbody></table><p class="empty" data-empty hidden>No hay resultados con esos filtros.</p></div></section>
+{% endblock %}
+{% block modales %}{% if not solo_lectura %}
+  <div class="modal-backdrop" id="mAgregar" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mAgregarT">
+    <div class="modal-head"><h3 id="mAgregarT">Agregar estudiante habilitado</h3><button type="button" class="modal-close" data-modal-close="mAgregar" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="agregar" />
+      <div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c73">Carrera</label><select id="c73" name="carrera_id" data-campo="carrera_id" required>{% for c in carreras %}<option value="{{ c.id }}">{{ c.nombre }} (desde semestre {{ c.req.semestre_minimo }}, {{ c.req.asignatura }})</option>{% endfor %}</select></div>
+        <div class="modal-field"><label for="c74">Cédula</label><input type="text" id="c74" name="cedula" data-campo="cedula" required pattern="[0-9]{10}" maxlength="10" inputmode="numeric" title="10 dígitos" /></div>
+        <div class="modal-field"><label for="c75">Correo</label><input type="email" id="c75" name="correo" data-campo="correo" maxlength="120" /></div>
+        <div class="modal-field"><label for="c76">Apellidos</label><input type="text" id="c76" name="apellidos" data-campo="apellidos" required maxlength="80" /></div>
+        <div class="modal-field"><label for="c77">Nombres</label><input type="text" id="c77" name="nombres" data-campo="nombres" required maxlength="80" /></div>
+        <div class="modal-field"><label for="c78">Semestre</label><input type="number" id="c78" name="semestre" data-campo="semestre" required min="1" max="12" /><span class="help">Aquel en el que tiene más asignaturas.</span></div>
+        <div class="modal-field"><label for="c79">Asignatura requerida</label><select id="c79" name="condicion" data-campo="condicion" required><option value="matriculado">Matriculado</option><option value="aprobada">Aprobada</option></select></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mAgregar">Cancelar</button><button type="submit" class="btn-fill">Agregar</button></div>
+    </form></div></div>
+
+  <div class="modal-backdrop" id="mImportar" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mImportarT">
+    <div class="modal-head"><h3 id="mImportarT">Importar reporte del SGA</h3><button type="button" class="modal-close" data-modal-close="mImportar" aria-label="Cerrar">&times;</button></div>
+    <form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="action" value="importar" />
+      <p class="modal-text">El archivo debe tener estas columnas: <b>cédula; apellidos; nombres; correo; semestre; condición</b>. La condición es "aprobada" o "matriculado". En Excel usa "Guardar como" y elige CSV.</p><div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c80">Carrera</label><select id="c80" name="carrera_id" data-campo="carrera_id" required>{% for c in carreras %}<option value="{{ c.id }}">{{ c.nombre }} (desde semestre {{ c.req.semestre_minimo }}, {{ c.req.asignatura }})</option>{% endfor %}</select></div>
+        <div class="modal-field modal-field--full"><label for="c81">Archivo CSV</label><input type="file" id="c81" name="archivo" required accept=".csv,text/csv" /></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mImportar">Cancelar</button><button type="submit" class="btn-fill">Importar</button></div>
+    </form></div></div>
+{% endif %}{% endblock %}

@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+{% load static %}
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SIGPP - Gestión de Usuarios</title>
+  <link rel="stylesheet" href="{% static 'css/sgpp.css' %}?v={{ version_estaticos }}" />
+</head>
+<body class="page-usuarios">
+  {% include "partials/topbar.html" %}
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 2.8-6 6.5-6s6.5 2.5 6.5 6M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c2 .6 3.5 2.6 3.5 5.5"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9 9l6 6M15 9l-6 6"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  </svg>
+
+  <div class="layout">
+    {% include "partials/menu.html" %}
+
+    <div class="main">
+      <header class="page-header">
+        <div><nav class="crumbs" aria-label="Ruta"><a href="{% url 'admin_usuarios' %}">Inicio</a><span>/</span><a href="{{ request.path }}" aria-current="page">Gestión de usuarios</a><span>/</span></nav><h1>Gestión de Usuarios</h1></div>
+        <div class="ph__right"><a class="btn-back" href="{% url 'admin_usuarios' %}"><svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true"><path d="M20 12H5M11 5l-7 7 7 7"/></svg> Atrás</a></div>
+      </header>
+
+      <main class="content">
+        {% if error %}
+        <div class="notice" style="background:var(--bad-bg);border-color:#f0c0bb;border-left-color:var(--bad);color:var(--bad);" role="alert">{{ error }}</div>
+        {% endif %}
+        {% if success %}
+        <div class="notice" style="background:var(--ok-bg);border-color:#86efac;border-left-color:var(--ok);color:var(--ok);" role="status">{{ success }}</div>
+        {% endif %}
+
+        <form class="bar" method="get" action="{% url 'admin_usuarios' %}">
+          <label class="finder">
+            <svg class="ico" width="17" height="17"><use href="#i-search"/></svg>
+            <input type="search" name="q" value="{{ q }}" placeholder="Buscar usuario por nombre, cédula o correo..." autocomplete="off" />
+          </label>
+
+          <div class="filter">
+            <label for="filtro-rol">Rol:</label>
+            <select id="filtro-rol" name="rol" onchange="this.form.submit()">
+              <option value=""{% if not rol_filtro %} selected{% endif %}>Todos</option>
+              {% for k, v in roles %}<option value="{{ k }}"{% if rol_filtro == k %} selected{% endif %}>{{ v }}</option>{% endfor %}
+            </select>
+            <svg class="ico chev" width="14" height="14"><use href="#i-chevron"/></svg>
+          </div>
+
+          <div class="filter">
+            <label for="filtro-estado">Estado:</label>
+            <select id="filtro-estado" name="estado" onchange="this.form.submit()">
+              <option value=""{% if not estado_filtro %} selected{% endif %}>Todos</option>
+              <option value="activo"{% if estado_filtro == 'activo' %} selected{% endif %}>Activo</option>
+              <option value="inactivo"{% if estado_filtro == 'inactivo' %} selected{% endif %}>Inactivo</option>
+            </select>
+            <svg class="ico chev" width="14" height="14"><use href="#i-chevron"/></svg>
+          </div>
+
+          <button type="button" class="btn-fill" id="btnAbrirCrearUsuario">
+            <svg class="ico" width="16" height="16"><use href="#i-plus"/></svg>
+            Crear nuevo usuario
+          </button>
+        </form>
+
+        <section class="card" style="padding:0;overflow:hidden;" aria-live="polite">
+          <div class="table-wrap">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Cédula</th>
+                  <th>Usuario / Nombre</th>
+                  <th>Correo Electrónico</th>
+                  <th>Rol Asignado</th>
+                  <th>Carrera</th>
+                  <th class="c">Estado</th>
+                  <th class="c">Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for u in usuarios %}
+                <tr>
+                  <td>{{ u.cedula }}</td>
+                  <td class="student"><strong>{{ u.nombres }} {{ u.apellidos }}</strong></td>
+                  <td>{{ u.correo }}</td>
+                  <td><span class="rol">{{ u.get_rol_display|default:u.rol }}</span></td>
+                  <td>{% if u.carrera %}{{ u.carrera.nombre }}{% else %}<span class="muted">-</span>{% endif %}</td>
+                  <td class="c">
+                    {% if u.activo %}
+                      <span class="tag tag--ok">Activo</span>
+                    {% else %}
+                      <span class="tag tag--ko">Inactivo</span>
+                    {% endif %}
+                  </td>
+                  <td class="c">
+                    <form method="post" action="{% url 'admin_usuarios' %}" style="display:inline;">
+                      {% csrf_token %}
+                      <input type="hidden" name="action" value="toggle_activo" />
+                      <input type="hidden" name="usuario_id" value="{{ u.id }}" />
+                      {% if u.activo %}
+                        <button type="submit" class="btn btn--no btn--sm" {% if u.id == usuario_actual.id %}disabled{% endif %}>
+                          <svg class="ico" width="14" height="14"><use href="#i-x"/></svg> Desactivar
+                        </button>
+                      {% else %}
+                        <button type="submit" class="btn btn--sm" style="color:var(--ok);border-color:#a7f3d0;">
+                          <svg class="ico" width="14" height="14"><use href="#i-check"/></svg> Activar
+                        </button>
+                      {% endif %}
+                    </form>
+                  </td>
+                </tr>
+                {% empty %}
+                <tr><td colspan="7" class="empty">No se encontraron usuarios.</td></tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+  {% include "partials/footer.html" %}
+
+  <!-- MODAL: Crear nuevo usuario -->
+  <div class="modal-backdrop" id="modalCrearUsuario" aria-hidden="true">
+    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="tituloModalUsuario">
+      <div class="modal-head">
+        <h3 id="tituloModalUsuario">Crear nuevo usuario</h3>
+        <button type="button" class="modal-close" data-close-modal aria-label="Cerrar">&times;</button>
+      </div>
+      <form method="post" action="{% url 'admin_usuarios' %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="crear_usuario" />
+        <div class="modal-grid">
+          <div class="modal-field">
+            <label for="m-cedula">Cédula</label>
+            <input type="text" id="m-cedula" name="cedula" maxlength="10" placeholder="10 dígitos" required />
+          </div>
+          <div class="modal-field">
+            <label for="m-rol">Rol</label>
+            <select id="m-rol" name="rol" required>
+              <option value="">Selecciona un rol</option>
+              {% for k, v in roles %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
+            </select>
+          </div>
+          <div class="modal-field">
+            <label for="m-nombres">Nombres</label>
+            <input type="text" id="m-nombres" name="nombres" required />
+          </div>
+          <div class="modal-field">
+            <label for="m-apellidos">Apellidos</label>
+            <input type="text" id="m-apellidos" name="apellidos" required />
+          </div>
+          <div class="modal-field">
+            <label for="m-correo">Correo institucional</label>
+            <input type="email" id="m-correo" name="correo" placeholder="usuario@uteq.edu.ec" required />
+          </div>
+          <div class="modal-field">
+            <label for="m-password">Contraseña</label>
+            <input type="password" id="m-password" name="password" minlength="8" placeholder="Mínimo 8 caracteres" required />
+          </div>
+
+          <div class="modal-field full" id="grupoCarrera" style="display:none;">
+            <label for="m-carrera">Carrera</label>
+            <select id="m-carrera" name="carrera_id">
+              <option value="">Sin carrera</option>
+              {% for c in carreras %}
+              <option value="{{ c.id }}">{{ c.facultad.nombre }} — {{ c.nombre }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="modal-field" id="grupoCiudad" style="display:none;">
+            <label for="m-ciudad">Ciudad</label>
+            <input type="text" id="m-ciudad" name="ciudad" placeholder="Ej. Quevedo" />
+          </div>
+          <div class="modal-field" id="grupoSector" style="display:none;">
+            <label for="m-sector">Sector</label>
+            <input type="text" id="m-sector" name="sector" placeholder="Ej. Centro" />
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn" data-close-modal>Cancelar</button>
+          <button type="submit" class="btn-fill">Guardar usuario</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="{% static 'js/app.js' %}?v={{ version_estaticos }}"></script>
+  <script>
+    (function () {
+      const modal = document.getElementById('modalCrearUsuario');
+      const btnOpen = document.getElementById('btnAbrirCrearUsuario');
+      const rolSelect = document.getElementById('m-rol');
+      const grupoCarrera = document.getElementById('grupoCarrera');
+      const grupoCiudad = document.getElementById('grupoCiudad');
+      const grupoSector = document.getElementById('grupoSector');
+
+      function openModal() {
+        modal.classList.add('is-open');
+        modal.setAttribute('aria-hidden', 'false');
+      }
+      function closeModal() {
+        modal.classList.remove('is-open');
+        modal.setAttribute('aria-hidden', 'true');
+      }
+      function toggleEstudianteFields() {
+        const isEst = rolSelect.value === 'estudiante';
+        grupoCarrera.style.display = isEst ? 'flex' : 'none';
+        grupoCiudad.style.display = isEst ? 'flex' : 'none';
+        grupoSector.style.display = isEst ? 'flex' : 'none';
+      }
+
+      if (btnOpen) btnOpen.addEventListener('click', openModal);
+      modal.querySelectorAll('[data-close-modal]').forEach(el => el.addEventListener('click', closeModal));
+      modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+      if (rolSelect) rolSelect.addEventListener('change', toggleEstudianteFields);
+    })();
+  </script>
+</body>
+</html>

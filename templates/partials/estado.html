@@ -1,0 +1,1 @@
+<span class="tag {% if p.estado == 'finalizado' or p.estado == 'en_practica' %}tag--ok{% elif p.estado == 'retirado' %}tag--ko{% elif p.estado == 'habilitado' %}{% elif p.estado == 'memo_inicio' or p.estado == 'memo_fin' %}tag--sent{% else %}tag--warn{% endif %}">{{ p.get_estado_display }}</span>

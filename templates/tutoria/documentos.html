@@ -1,0 +1,24 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Revisión de documentos{% endblock %}
+{% block contenido %}
+        <div class="bar">{% include "partials/buscador.html" with busca="Buscar estudiante o lugar..." %}<div class="filter"><label for="f-grupo">Estado:</label><select id="f-grupo" data-filter="grupo">{% if not solo_lectura %}<option value="mios">Por revisar ({{ pendientes }})</option>{% endif %}<option value="">Todos</option><option value="aprobado">Aprobados</option><option value="rechazado">Por corregir</option></select><svg class="chev ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div><div class="filter"><label for="f-tipo">Documento:</label><select id="f-tipo" data-filter="tipo"><option value="">Todos</option>{% for k, v in tipos %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><svg class="chev ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div></div>
+        <section class="card"><div class="table-wrap"><table class="table">
+          <thead><tr><th>Estudiante</th><th>Documento</th><th class="c">Enviado</th><th class="c">Estado</th><th class="c">Acciones</th></tr></thead>
+          <tbody>{% for d in documentos %}<tr data-row data-grupo="{{ d.grupo }}" data-tipo="{{ d.tipo }}">
+            <td class="student"><strong>{{ d.practica }}</strong><span>{{ d.practica.lugar }}</span></td><td>{{ d.nombre }}{% if d.horas %}<span class="sub">{{ d.horas }} horas certificadas</span>{% endif %}{% if d.observacion %}<span class="sub">{{ d.observacion }}</span>{% endif %}</td>
+            <td class="c">{{ d.subido_en|date:"d/m/Y H:i" }}</td><td class="c">{% if d.estado == "aprobado" %}<span class="tag tag--ok">Aprobado</span>{% elif d.estado == "rechazado" %}<span class="tag tag--ko">Por corregir</span>{% else %}<span class="tag tag--warn">En revisión</span>{% endif %}{% if d.revisado_por %}<span class="sub">{{ d.revisado_por }}</span>{% endif %}</td>
+            <td class="c"><div class="row-actions"><a class="btn btn--pdf" href="{% url 'documento_descargar' d.id %}" target="_blank" rel="noopener">Ver PDF</a><a class="btn" href="{% url 'expediente' d.practica_id %}">Expediente</a>{% if d.revisable and not solo_lectura %}
+              <form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="action" value="aprobar" /><input type="hidden" name="documento_id" value="{{ d.id }}" /><button type="submit" class="btn-fill">Aprobar</button></form>
+              <button type="button" class="btn btn--no" data-fill-modal="mDevolver" data-f-documento_id="{{ d.id }}" data-f-texto="{{ d.nombre }} de {{ d.practica }}" data-f-observacion="">Devolver</button>{% endif %}</div></td></tr>
+          {% empty %}<tr><td colspan="5" class="empty">Aún no hay documentos entregados en este período.</td></tr>{% endfor %}</tbody></table><p class="empty" data-empty hidden>No hay resultados con esos filtros.</p></div></section>
+{% endblock %}
+{% block modales %}{% if not solo_lectura %}
+  <div class="modal-backdrop" id="mDevolver" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mDevolverT">
+    <div class="modal-head"><h3 id="mDevolverT">Devolver documento</h3><button type="button" class="modal-close" data-modal-close="mDevolver" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="rechazar" /><input type="hidden" name="documento_id" data-campo="documento_id" />
+      <p class="modal-text" data-campo="texto"></p><div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c56">Qué debe corregir</label><textarea id="c56" name="observacion" data-campo="observacion" required minlength="5" maxlength="2000"></textarea></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mDevolver">Cancelar</button><button type="submit" class="btn btn--no">Devolver al estudiante</button></div>
+    </form></div></div>
+{% endif %}{% endblock %}

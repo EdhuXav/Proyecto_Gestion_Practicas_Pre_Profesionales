@@ -1,0 +1,19 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Memos{% endblock %}
+{% block contenido %}
+        <div class="bar">{% include "partials/buscador.html" with busca="Buscar número de memo..." %}<div class="filter"><label for="f-tipo">Tipo:</label><select id="f-tipo" data-filter="tipo"><option value="">Todos</option><option value="inicio">Inicio</option><option value="fin">Culminación</option></select><svg class="chev ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
+          {% if not solo_lectura %}<div class="bar-actions">{% for tipo, titulo, ps in grupos %}<button type="button" class="btn-fill" data-modal-open="mMemo{{ tipo }}"{% if not ps %} disabled title="No hay estudiantes con los documentos aprobados"{% endif %}>{{ titulo }} ({{ ps|length }})</button>{% endfor %}</div>{% endif %}</div>
+        <section class="card"><div class="table-wrap"><table class="table">
+          <thead><tr><th>Número</th><th class="c">Tipo</th><th class="c">Fecha</th><th class="c">Estudiantes</th><th>Emitido por</th><th class="c">Documento</th></tr></thead>
+          <tbody>{% for m in memos %}<tr data-row data-tipo="{{ m.tipo }}"><td><b>{{ m.numero }}</b></td><td class="c">{% if m.tipo == 'fin' %}Culminación{% else %}Inicio{% endif %}</td><td class="c">{{ m.fecha|date:"d/m/Y" }}</td><td class="c">{% if m.tipo == 'fin' %}{{ m.n_fin }}{% else %}{{ m.n_inicio }}{% endif %}</td><td>{{ m.emitido_por }}</td><td class="c"><a class="btn btn--pdf" href="{% url 'memo_descargar' m.id %}" target="_blank" rel="noopener">Ver PDF</a></td></tr>
+          {% empty %}<tr><td colspan="6" class="empty">Aún no hay memos en este período. Se emiten cuando los estudiantes tienen aprobados sus documentos.</td></tr>{% endfor %}</tbody></table><p class="empty" data-empty hidden>No hay resultados con esos filtros.</p></div></section>
+{% endblock %}
+{% block modales %}{% if not solo_lectura %}{% for tipo, titulo, ps in grupos %}{% if ps %}
+  <div class="modal-backdrop" id="mMemo{{ tipo }}" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-label="{{ titulo }}">
+    <div class="modal-head"><h3>{{ titulo }}</h3><button type="button" class="modal-close" data-modal-close="mMemo{{ tipo }}" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="crear" /><input type="hidden" name="tipo" value="{{ tipo }}" />
+      <div class="modal-grid"><div class="modal-field"><label for="num{{ tipo }}">Número de memo</label><input type="text" id="num{{ tipo }}" name="numero" maxlength="60" required /></div>
+        <div class="modal-field"><label for="fec{{ tipo }}">Fecha</label><input type="date" id="fec{{ tipo }}" name="fecha" value="{{ hoy|date:"Y-m-d" }}" max="{{ hoy|date:"Y-m-d" }}" required /></div>
+        <div class="modal-field modal-field--full"><label>Estudiantes incluidos</label><div class="checks">{% for p in ps %}<label><input type="checkbox" name="practicas" value="{{ p.id }}" checked /> <span>{{ p }}<span class="sub">{{ p.lugar }}</span></span></label>{% endfor %}</div></div></div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mMemo{{ tipo }}">Cancelar</button><button type="submit" class="btn-fill">Emitir y enviar a coordinación</button></div></form></div></div>
+{% endif %}{% endfor %}{% endif %}{% endblock %}

@@ -1,0 +1,6 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Prácticas laborales{% endblock %}
+{% block contenido %}
+        <section class="empty-state">{% if p %}<h2>Aún no tienes lugar de prácticas</h2><p>Esta página se habilita cuando la tutora te asigna un lugar.</p><div class="empty-state__actions"><a class="btn-fill" href="{% url 'mi_lugar' %}">Ver mi lugar de prácticas</a></div>
+        {% else %}<h2>No estás en el listado de este período</h2><p>La coordinación elabora el listado con el reporte de matriculados del SGA. Si cumples los requisitos y no apareces, comunícate con la Coordinación de Carrera.</p>{% endif %}</section>
+{% endblock %}

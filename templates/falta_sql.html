@@ -1,0 +1,5 @@
+{% load static %}<!DOCTYPE html>
+<html lang="es"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>SIGPP - Falta un paso</title><link rel="stylesheet" href="{% static 'css/sgpp.css' %}?v={{ version_estaticos }}" /></head>
+<body>{% include "partials/topbar.html" %}
+  <main style="flex:1;width:min(100% - 32px,640px);margin:40px auto"><section class="empty-state"><h2>Falta actualizar la base de datos</h2><p>Ejecuta el archivo <b>sql/08_flujo_practicas_laborales.sql</b> en el editor SQL de Supabase y vuelve a cargar esta página.</p><div class="empty-state__actions"><a class="btn-fill" href="{{ request.path }}">Volver a intentar</a><a class="btn" href="{% url 'logout' %}">Cerrar sesión</a></div></section></main>
+  {% include "partials/footer.html" %}</body></html>

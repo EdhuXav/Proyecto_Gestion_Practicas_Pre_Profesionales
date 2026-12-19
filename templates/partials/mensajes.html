@@ -1,0 +1,2 @@
+{% for m in messages %}<div class="alert is-visible{% if m.tags == 'success' %} is-ok{% endif %}" role="{% if m.tags == 'success' %}status{% else %}alert{% endif %}"><span>{{ m }}</span></div>
+{% endfor %}

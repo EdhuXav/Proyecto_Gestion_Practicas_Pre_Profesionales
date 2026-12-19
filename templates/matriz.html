@@ -1,0 +1,16 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Matriz de prácticas{% endblock %}
+{% block contenido %}
+        <div class="bar">{% include "partials/buscador.html" with busca="Buscar estudiante, empresa, memo o resolución..." %}<div class="bar-actions"><a class="btn-export" href="{% url 'matriz_exportar' %}">Exportar a Excel (CSV)</a></div></div>
+        <section class="card"><div class="table-wrap"><table class="table">
+          <thead><tr><th>Estudiante</th><th>Carrera</th><th class="c">Semestre</th><th>Empresa</th><th class="c">Inicio</th><th class="c">Fin</th><th class="c">Horas</th><th>Tutor laboral</th><th>Memo</th><th>Resolución</th><th class="c">Estado</th></tr></thead>
+          <tbody>{% for p in practicas %}<tr data-row>
+            <td class="student"><strong>{{ p }}</strong><span>{{ p.cedula }}</span></td><td>{% if p.siglas %}<b>{{ p.siglas }}</b> {% endif %}{{ p.carrera.nombre }}</td><td class="c">{{ p.semestre }}</td>
+            <td class="student"><strong>{{ p.lugar }}</strong><span>{{ p.empresa.direccion|default:"" }}</span></td>
+            <td class="c">{{ p.fecha_inicio|date:"d/m/Y" }}</td><td class="c">{{ p.fecha_fin|date:"d/m/Y" }}</td><td class="c">{{ p.horas_totales }}</td><td>{{ p.tutor_laboral|default:"" }}</td>
+            <td>{% if p.memo_inicio %}<span class="prop">Inicio: {{ p.memo_inicio.numero }} ({{ p.memo_inicio.fecha|date:"d/m/Y" }})</span>{% endif %}{% if p.memo_fin %}<span class="prop">Fin: {{ p.memo_fin.numero }} ({{ p.memo_fin.fecha|date:"d/m/Y" }})</span>{% endif %}</td>
+            <td>{% if p.res_inicio %}<span class="prop">Inicio: <a class="link" href="{% url 'resolucion_descargar' p.res_inicio.id %}" target="_blank" rel="noopener">{{ p.res_inicio.numero }}</a></span>{% endif %}{% if p.res_fin %}<span class="prop">Fin: <a class="link" href="{% url 'resolucion_descargar' p.res_fin.id %}" target="_blank" rel="noopener">{{ p.res_fin.numero }}</a></span>{% endif %}</td>
+            <td class="c">{% include "partials/estado.html" %}</td></tr>
+          {% empty %}<tr><td colspan="11" class="empty">La matriz se llena sola cuando la tutora asigna los lugares de prácticas.</td></tr>{% endfor %}</tbody></table><p class="empty" data-empty hidden>No hay resultados con esos filtros.</p></div>
+          <p class="summary" style="padding:10px 14px">Período {{ periodo_global.nombre }}: <b data-count>{{ practicas|length }}</b> estudiante(s).</p></section>
+{% endblock %}

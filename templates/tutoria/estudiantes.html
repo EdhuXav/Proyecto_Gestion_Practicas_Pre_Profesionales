@@ -1,0 +1,55 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Estudiantes{% endblock %}
+{% block contenido %}
+        <div class="bar">{% include "partials/buscador.html" with busca="Buscar estudiante, cédula o lugar..." %}<div class="filter"><label for="f-estado">Estado:</label><select id="f-estado" data-filter="estado"><option value="">Todos</option>{% for k, v in estados %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select><svg class="chev ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div></div>
+        <section class="card"><div class="table-wrap"><table class="table">
+          <thead><tr><th>Estudiante</th>{% if asigna %}<th>Residencia</th><th>Preferencia</th>{% endif %}<th>Lugar asignado</th><th class="c">Fechas</th><th class="c">Estado</th><th class="c">Acciones</th></tr></thead>
+          <tbody>{% for p in practicas %}<tr data-row data-estado="{{ p.estado }}">
+            <td class="student"><strong>{{ p }}</strong><span>{{ p.cedula }} &bull; Semestre {{ p.semestre }}{% if not p.estudiante_id %} &bull; aún sin cuenta{% endif %}</span><span>{{ p.estudiante.correo|default:p.correo|default:"" }}</span></td>
+            {% if asigna %}<td>{% if p.estudiante %}{{ p.estudiante.sector|default:"" }}<span class="sub">{{ p.estudiante.ciudad|default:"" }}</span>{% endif %}</td>
+            <td>{% if p.preferencia == 'convenio' %}{{ p.pref_empresa.nombre|default:"Empresa retirada" }}{% elif p.preferencia == 'nueva' %}<b>Propone otra empresa</b>{% elif p.preferencia == 'tutora' %}Que decida la tutora{% else %}<span class="muted">Sin elegir</span>{% endif %}{% if p.pref_detalle %}<span class="sub" style="white-space:pre-line">{{ p.pref_detalle }}</span>{% endif %}</td>{% endif %}
+            <td class="student">{% if p.lugar %}<strong>{{ p.lugar }}</strong>{% if p.tutor_laboral %}<span>Tutor laboral: {{ p.tutor_laboral }}</span>{% endif %}{% else %}<span class="muted">Por asignar</span>{% endif %}</td>
+            <td class="c">{% if p.fecha_inicio %}{{ p.fecha_inicio|date:"d/m/Y" }}<span class="sub">al {{ p.fecha_fin|date:"d/m/Y" }}</span>{% endif %}</td>
+            <td class="c">{% include "partials/estado.html" %}</td>
+            <td class="c"><div class="row-actions">
+              {% if asigna and not solo_lectura %}{% if p.estado == 'habilitado' or p.estado == 'preferencia' or p.estado == 'asignado' %}<button type="button" class="{% if p.estado == 'asignado' %}btn-edit{% else %}btn-fill{% endif %}" data-fill-modal="mAsignar" data-f-practica_id="{{ p.id }}" data-f-estudiante="{{ p }}" data-f-empresa_id="{% if p.empresa_id %}{{ p.empresa_id }}{% else %}{{ p.pref_empresa_id|default:"" }}{% endif %}" data-f-tutor_id="{{ p.tutor_laboral_id|default:"" }}" data-f-fecha_inicio="{{ p.fecha_inicio|date:"Y-m-d" }}" data-f-horas_diarias="{{ p.horas_diarias }}" data-f-hora_entrada="{{ p.hora_entrada|time:"H:i" }}" data-f-dias="{{ p.dias_laborales }}">{% if p.estado == 'asignado' %}Reasignar{% else %}Asignar{% endif %}</button>
+              {% elif p.estado == 'docs_inicio' or p.estado == 'memo_inicio' or p.estado == 'en_practica' %}<button type="button" class="btn-edit" data-fill-modal="mTutor" data-f-practica_id="{{ p.id }}" data-f-estudiante="{{ p }}" data-f-empresa_id="{{ p.empresa_id }}" data-f-tutor_id="{{ p.tutor_laboral_id }}">Cambiar tutor</button>{% endif %}{% endif %}
+              <a class="btn" href="{% url 'expediente' p.id %}">Expediente</a></div></td></tr>
+          {% empty %}<tr><td colspan="7" class="empty">No hay estudiantes en este período{% if asigna %}: la coordinación aún no envía el listado de habilitados{% endif %}.</td></tr>{% endfor %}</tbody></table><p class="empty" data-empty hidden>No hay resultados con esos filtros.</p></div></section>
+{% endblock %}
+{% block modales %}{% if asigna and not solo_lectura %}
+  <div class="modal-backdrop" id="mAsignar" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mAsignarT">
+    <div class="modal-head"><h3 id="mAsignarT">Asignar lugar de prácticas</h3><button type="button" class="modal-close" data-modal-close="mAsignar" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="asignar" /><input type="hidden" name="practica_id" data-campo="practica_id" />
+      <p class="modal-text"><b data-campo="estudiante"></b>. La fecha de fin se calcula sola, sin contar feriados.</p><div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c49">Lugar de prácticas</label><select id="c49" name="empresa_id" data-campo="empresa_id" required><option value="">Selecciona un lugar</option>{% for e in lugares %}<option value="{{ e.id }}">{{ e.nombre }} — {{ e.ciudad }} ({{ e.cupo }})</option>{% endfor %}</select><span class="help">Solo aparecen departamentos de la universidad y empresas con convenio sin vencer.</span></div>
+        <div class="modal-field modal-field--full"><label for="c50">Tutor laboral</label><select id="c50" name="tutor_id" data-campo="tutor_id" required><option value="">Selecciona un tutor</option>{% for t in tutores %}<option value="{{ t.id }}" data-empresa="{{ t.tutoria.empresa_id }}">{{ t }}</option>{% endfor %}</select></div>
+        <div class="modal-field"><label for="c51">Fecha de inicio</label><input type="date" id="c51" name="fecha_inicio" data-campo="fecha_inicio" required /></div>
+        <div class="modal-field"><label for="c52">Hora de entrada</label><input type="time" id="c52" name="hora_entrada" data-campo="hora_entrada" required /></div>
+        <div class="modal-field"><label for="c53">Horas diarias</label><input type="number" id="c53" name="horas_diarias" data-campo="horas_diarias" required min="1" max="8" /></div>
+        <div class="modal-field"><label for="c54">Días de trabajo</label><select id="c54" name="dias" data-campo="dias" required>{% for k, v in horarios %}<option value="{{ k }}">{{ v }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mAsignar">Cancelar</button><button type="submit" class="btn-fill">Asignar</button></div>
+    </form></div></div>
+
+  <div class="modal-backdrop" id="mTutor" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mTutorT">
+    <div class="modal-head"><h3 id="mTutorT">Cambiar tutor laboral</h3><button type="button" class="modal-close" data-modal-close="mTutor" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="cambiar_tutor" /><input type="hidden" name="practica_id" data-campo="practica_id" /><input type="hidden" data-campo="empresa_id" />
+      <p class="modal-text"><b data-campo="estudiante"></b></p><div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c55">Nuevo tutor laboral</label><select id="c55" name="tutor_id" data-campo="tutor_id" required><option value="">Selecciona un tutor</option>{% for t in tutores %}<option value="{{ t.id }}" data-empresa="{{ t.tutoria.empresa_id }}">{{ t }}</option>{% endfor %}</select></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mTutor">Cancelar</button><button type="submit" class="btn-fill">Guardar</button></div>
+    </form></div></div>
+{% endif %}{% endblock %}
+{% block scripts %}<script>
+  // Solo se ofrecen los tutores de la empresa elegida.
+  (function () {
+    function filtrar(m) {
+      var e = m.querySelector('[data-campo=empresa_id]').value, t = m.querySelector('[name=tutor_id]');
+      [].forEach.call(t.options, function (o) { var ok = !o.value || o.getAttribute('data-empresa') === e; o.hidden = o.disabled = !ok; if (!ok && o.selected) t.value = ''; });
+    }
+    var a = document.getElementById('mAsignar'); if (!a) return;
+    a.querySelector('[name=empresa_id]').addEventListener('change', function () { filtrar(a); });
+    document.addEventListener('click', function (ev) { var b = ev.target.closest('[data-fill-modal]'); if (b) setTimeout(function () { filtrar(document.getElementById(b.getAttribute('data-fill-modal'))); }); });
+  })();
+</script>{% endblock %}

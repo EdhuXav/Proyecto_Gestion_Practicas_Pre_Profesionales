@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+{% load static %}
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PAEPP - Registro de estudiante</title>
+  <link rel="stylesheet" href="{% static 'css/sgpp.css' %}?v={{ version_estaticos }}" />
+</head>
+<body class="page-login page-registro">
+  {% include "partials/topbar.html" %}
+  <main class="acceso">
+    <section class="login">
+      <h1 class="login__head">Registro de estudiante</h1>
+      <div class="login__body">
+        <p style="margin-bottom:14px;">Crea tu cuenta para acceder a la Plataforma de Asignación y Evaluación de Prácticas Preprofesionales.</p>
+    <form method="post" action="{% url 'registro' %}" novalidate>
+      {% csrf_token %}
+
+      {% if errors %}
+      <div class="alert is-visible" role="alert" aria-live="polite" style="margin-bottom:16px;">
+        <svg class="alert__icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" />
+          <line x1="12" y1="9" x2="12" y2="13" />
+          <line x1="12" y1="17" x2="12.01" y2="17" />
+        </svg>
+        <div>
+          <strong>Revisa los siguientes datos:</strong>
+          <ul class="alert-list">
+            {% for e in errors %}<li>{{ e }}</li>{% endfor %}
+          </ul>
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="reg-grid">
+        <div class="field">
+          <label for="cedula">Cédula</label>
+          <div class="input">
+            <input type="text" id="cedula" name="cedula" value="{{ form.cedula }}" placeholder="10 dígitos" maxlength="10" inputmode="numeric" autocomplete="off" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="correo">Correo institucional</label>
+          <div class="input">
+            <input type="email" id="correo" name="correo" value="{{ form.correo }}" placeholder="usuario@uteq.edu.ec" autocomplete="email" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="nombres">Nombres</label>
+          <div class="input">
+            <input type="text" id="nombres" name="nombres" value="{{ form.nombres }}" placeholder="Tus nombres" autocomplete="given-name" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="apellidos">Apellidos</label>
+          <div class="input">
+            <input type="text" id="apellidos" name="apellidos" value="{{ form.apellidos }}" placeholder="Tus apellidos" autocomplete="family-name" required />
+          </div>
+        </div>
+
+        <div class="field field--full">
+          <label for="carrera_id">Carrera</label>
+          <select id="carrera_id" name="carrera_id" required>
+            <option value="">Selecciona tu carrera</option>
+            {% for c in carreras %}
+              <option value="{{ c.id }}"{% if form.carrera_id == c.id|stringformat:"s" %} selected{% endif %}>
+                {{ c.facultad.nombre }} — {{ c.nombre }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="ciudad">Ciudad</label>
+          <div class="input">
+            <input type="text" id="ciudad" name="ciudad" value="{{ form.ciudad }}" placeholder="Ej. Quevedo" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="sector">Sector</label>
+          <div class="input">
+            <input type="text" id="sector" name="sector" value="{{ form.sector }}" placeholder="Ej. Centro" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="password">Contraseña</label>
+          <div class="input">
+            <input type="password" id="password" name="password" placeholder="Mínimo 8 caracteres" autocomplete="new-password" required />
+          </div>
+          <p class="help">Mínimo 8 caracteres.</p>
+        </div>
+
+        <div class="field">
+          <label for="password2">Confirmar contraseña</label>
+          <div class="input">
+            <input type="password" id="password2" name="password2" placeholder="Repite la contraseña" autocomplete="new-password" required />
+          </div>
+        </div>
+      </div>
+
+      <button type="submit" class="btn" style="margin-top:8px;">Crear cuenta</button>
+    </form>
+
+    <p class="login__nota">¿Ya tienes una cuenta? <a href="{% url 'login' %}" class="link">Inicia sesión</a></p>
+      </div>
+    </section>
+  </main>
+  {% include "partials/footer.html" %}
+</body>
+</html>

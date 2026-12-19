@@ -1,0 +1,11 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Planificación{% endblock %}
+{% block contenido %}
+        {% if problemas and p.estado == 'asignado' or problemas and editable %}<div class="insight"><b>Falta completar:</b> {% for x in problemas %}{{ x }} {% endfor %}</div>
+        {% elif p.estado == 'asignado' and editable %}<div class="insight insight--ok"><b>Planificación completa.</b> Descarga el Anexo 2, fírmalo y súbelo en <a class="link" href="{% url 'mis_documentos' %}">Mis documentos</a>.</div>{% endif %}
+        <div class="bar"><span><b>{{ p.empresa.nombre }}</b>: {{ horario }}, {{ p.horas_diarias }} horas diarias. Total: <b>{{ total }} de {{ p.horas_totales }} horas</b>{% if p.horas_reconocidas %} ({{ p.horas_reconocidas }} ya reconocidas){% endif %}.</span>
+          <div class="bar-actions">{% if editable and not solo_lectura %}<form method="post" class="inline-form">{% csrf_token %}<input type="hidden" name="action" value="regenerar" /><button type="submit" class="btn">Recalcular días</button></form><button type="submit" form="fPlan" class="btn-fill">Guardar actividades</button>{% endif %}{% if not problemas %}<a class="btn btn--pdf" href="{% url 'anexo_descargar' p.id 'anexo2' %}" target="_blank" rel="noopener">Descargar Anexo 2</a>{% endif %}</div></div>
+        <section class="card"><form method="post" id="fPlan">{% csrf_token %}<input type="hidden" name="action" value="guardar" /><div class="table-wrap"><table class="table">
+          <thead><tr><th class="c">N.º</th><th class="c">Fecha</th><th class="c">Horas</th><th>Actividad</th></tr></thead>
+          <tbody>{% for d in dias %}<tr><td class="c">{{ forloop.counter }}</td><td class="c">{{ d.fecha|date:"D d/m/Y" }}{% if d.feriado %}<span class="tag tag--ko">{{ d.feriado }}</span>{% endif %}</td><td class="c">{{ d.horas }}</td><td style="width:70%">{% if editable and not solo_lectura %}{% if not p.reanudacion or d.fecha >= p.reanudacion %}<input type="text" name="act_{{ d.id }}" value="{{ d.actividad }}" maxlength="300" style="width:100%" aria-label="Actividad del {{ d.fecha|date:"d/m/Y" }}" />{% else %}{{ d.actividad }}{% endif %}{% else %}{{ d.actividad }}{% endif %}</td></tr>{% endfor %}</tbody></table></div></form></section>
+{% endblock %}

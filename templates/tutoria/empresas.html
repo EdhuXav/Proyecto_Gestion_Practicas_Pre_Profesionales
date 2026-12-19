@@ -1,0 +1,56 @@
+{% extends "base_sigpp.html" %}
+{% block titulo %}Empresas{% endblock %}
+{% block contenido %}
+        <div class="bar">{% include "partials/buscador.html" with busca="Buscar por nombre, RUC, ciudad o actividad..." %}<div class="filter"><label for="f-estado">Convenio:</label><select id="f-estado" data-filter="estado"><option value="">Todos</option><option value="vigente">Vigente</option><option value="reciente">Recién iniciado</option><option value="porvencer">Por vencer</option><option value="vencido">Vencido</option><option value="sin">Sin convenio</option><option value="interna">Departamentos UTEQ</option></select><svg class="chev ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></div>
+          {% if not solo_lectura %}<div class="bar-actions"><button type="button" class="btn-fill" data-modal-open="mNueva">Nueva empresa</button></div>{% endif %}</div>
+        <section class="card"><div class="table-wrap"><table class="table">
+          <thead><tr><th>Empresa</th><th>Actividad</th><th>Dirección</th><th>Contacto</th><th class="c">Convenio</th>{% if not solo_lectura %}<th class="c">Acciones</th>{% endif %}</tr></thead>
+          <tbody>{% for e in empresas %}<tr data-row data-estado="{{ e.estado }}">
+            <td class="student"><strong>{{ e.nombre }}</strong><span>RUC {{ e.ruc }}</span></td><td>{{ e.actividad|default:"Sin registrar"|truncatechars:120 }}</td>
+            <td class="student">{{ e.direccion|default:"" }}<span>{{ e.sector }}, {{ e.ciudad }}</span></td>
+            <td class="student">{{ e.responsable_laboral }}<span>{{ e.telefono|default:"" }} {{ e.correo_contacto|default:"" }}</span></td>
+            <td class="c">{% include "partials/estado_convenio.html" with x=e.estado %}{% if e.convenio_actual and not e.es_interna %}<span class="sub">Hasta {{ e.convenio_actual.fecha_fin|date:"d/m/Y" }}</span>{% endif %}</td>
+            {% if not solo_lectura %}<td class="c"><button type="button" class="btn-edit" data-fill-modal="mEditar" data-f-empresa_id="{{ e.id }}" data-f-nombre="{{ e.nombre }}" data-f-es_interna="{{ e.es_interna|yesno:"1,0" }}" data-f-ruc="{{ e.ruc }}" data-f-actividad="{{ e.actividad|default:"" }}" data-f-direccion="{{ e.direccion|default:"" }}" data-f-ciudad="{{ e.ciudad }}" data-f-sector="{{ e.sector }}" data-f-responsable="{{ e.responsable_laboral }}" data-f-telefono="{{ e.telefono|default:"" }}" data-f-correo="{{ e.correo_contacto|default:"" }}">Editar</button></td>{% endif %}</tr>
+          {% empty %}<tr><td colspan="6" class="empty">Aún no hay empresas registradas.</td></tr>{% endfor %}</tbody></table><p class="empty" data-empty hidden>No hay resultados con esos filtros.</p></div></section>
+{% endblock %}
+{% block modales %}{% if not solo_lectura %}
+  <div class="modal-backdrop" id="mNueva" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mNuevaT">
+    <div class="modal-head"><h3 id="mNuevaT">Nueva empresa</h3><button type="button" class="modal-close" data-modal-close="mNueva" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="crear" />
+      <div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c3">Nombre</label><input type="text" id="c3" name="nombre" data-campo="nombre" required maxlength="150" /></div>
+        <div class="modal-field"><label for="c4">Tipo de lugar</label><select id="c4" name="es_interna" data-campo="es_interna" required data-default="0" value="0"><option value="0">Empresa o institución externa</option><option value="1">Departamento de la universidad</option></select></div>
+        <div class="modal-field"><label for="c5">RUC</label><input type="text" id="c5" name="ruc" data-campo="ruc" required pattern="[0-9]{13}" maxlength="13" inputmode="numeric" title="13 dígitos" /></div>
+        <div class="modal-field modal-field--full"><label for="c6">A qué se dedica</label><textarea id="c6" name="actividad" data-campo="actividad" required maxlength="1000"></textarea><span class="help">Los estudiantes lo ven al elegir su lugar de prácticas.</span></div>
+        <div class="modal-field modal-field--full"><label for="c7">Dirección</label><input type="text" id="c7" name="direccion" data-campo="direccion" required maxlength="200" /></div>
+        <div class="modal-field"><label for="c8">Ciudad</label><input type="text" id="c8" name="ciudad" data-campo="ciudad" required maxlength="80" /></div>
+        <div class="modal-field"><label for="c9">Sector</label><input type="text" id="c9" name="sector" data-campo="sector" required maxlength="80" /></div>
+        <div class="modal-field"><label for="c10">Persona de contacto</label><input type="text" id="c10" name="responsable" data-campo="responsable" required maxlength="120" /></div>
+        <div class="modal-field"><label for="c11">Teléfono</label><input type="text" id="c11" name="telefono" data-campo="telefono" maxlength="20" /></div>
+        <div class="modal-field"><label for="c12">Correo de contacto</label><input type="email" id="c12" name="correo" data-campo="correo" maxlength="120" /></div><p class="modal-field modal-field--full legend">Convenio (opcional; los departamentos de la universidad no lo necesitan)</p>
+        <div class="modal-field"><label for="c13">Tipo de convenio</label><select id="c13" name="tipo" data-campo="tipo" required><option value="especifico">Específico (instituciones pequeñas)</option><option value="marco">Marco (GAD, municipios, instituciones grandes)</option></select></div>
+        <div class="modal-field"><label for="c14">Cupos por período</label><input type="number" id="c14" name="cupos" data-campo="cupos" min="1" max="500" /><span class="help">Déjalo vacío si la empresa no pone límite.</span></div>
+        <div class="modal-field"><label for="c15">Fecha de apertura</label><input type="date" id="c15" name="inicio" data-campo="inicio"  /></div>
+        <div class="modal-field"><label for="c16">Fecha de cierre</label><input type="date" id="c16" name="fin" data-campo="fin"  /></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mNueva">Cancelar</button><button type="submit" class="btn-fill">Guardar</button></div>
+    </form></div></div>
+
+  <div class="modal-backdrop" id="mEditar" aria-hidden="true"><div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="mEditarT">
+    <div class="modal-head"><h3 id="mEditarT">Editar empresa</h3><button type="button" class="modal-close" data-modal-close="mEditar" aria-label="Cerrar">&times;</button></div>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="editar" /><input type="hidden" name="empresa_id" data-campo="empresa_id" />
+      <div class="modal-grid">
+        <div class="modal-field modal-field--full"><label for="c17">Nombre</label><input type="text" id="c17" name="nombre" data-campo="nombre" required maxlength="150" /></div>
+        <div class="modal-field"><label for="c18">Tipo de lugar</label><select id="c18" name="es_interna" data-campo="es_interna" required data-default="0" value="0"><option value="0">Empresa o institución externa</option><option value="1">Departamento de la universidad</option></select></div>
+        <div class="modal-field"><label for="c19">RUC</label><input type="text" id="c19" name="ruc" data-campo="ruc" required pattern="[0-9]{13}" maxlength="13" inputmode="numeric" title="13 dígitos" /></div>
+        <div class="modal-field modal-field--full"><label for="c20">A qué se dedica</label><textarea id="c20" name="actividad" data-campo="actividad" required maxlength="1000"></textarea><span class="help">Los estudiantes lo ven al elegir su lugar de prácticas.</span></div>
+        <div class="modal-field modal-field--full"><label for="c21">Dirección</label><input type="text" id="c21" name="direccion" data-campo="direccion" required maxlength="200" /></div>
+        <div class="modal-field"><label for="c22">Ciudad</label><input type="text" id="c22" name="ciudad" data-campo="ciudad" required maxlength="80" /></div>
+        <div class="modal-field"><label for="c23">Sector</label><input type="text" id="c23" name="sector" data-campo="sector" required maxlength="80" /></div>
+        <div class="modal-field"><label for="c24">Persona de contacto</label><input type="text" id="c24" name="responsable" data-campo="responsable" required maxlength="120" /></div>
+        <div class="modal-field"><label for="c25">Teléfono</label><input type="text" id="c25" name="telefono" data-campo="telefono" maxlength="20" /></div>
+        <div class="modal-field"><label for="c26">Correo de contacto</label><input type="email" id="c26" name="correo" data-campo="correo" maxlength="120" /></div>
+      </div>
+      <div class="modal-actions"><button type="button" class="btn-secondary" data-modal-close="mEditar">Cancelar</button><button type="submit" class="btn-fill">Guardar</button></div>
+    </form></div></div>
+{% endif %}{% endblock %}
