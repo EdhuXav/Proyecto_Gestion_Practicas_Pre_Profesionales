@@ -11,8 +11,8 @@ from django.shortcuts import render
 from .auth import registrar_bitacora, requiere_rol
 from .bd import a_modelo, fila, filas, valor
 from .flujo import (
-    DOCS_CIERRE, DOCUMENTOS, TUTORIA, Aviso, avanzar, avisar, nombre_documento, practica_de, procesar,
-    rechazar_documento, resumen_plan, retirar, texto,
+    DOCS_CIERRE, DOCUMENTOS, TUTORIA, Aviso, avanzar, avisar, nombre_documento, practica_de, practicas_visibles,
+    procesar, rechazar_documento, resumen_plan, retirar, texto,
 )
 from .models import Convenio, Documento, Memo, Practica, TutorEmpresa, Usuario
 from .utils import entero, es_solo_lectura, hoy, parse_fecha, periodo_seleccionado
@@ -339,20 +339,12 @@ def _reactivar(request):
 ACCIONES_PRACTICA = {'asignar': _asignar, 'cambiar_tutor': _cambiar_tutor, 'retirar': _retirar, 'reactivar': _reactivar}
 
 
-def _practicas(claves, *estados):
-    """Expedientes que el usuario puede ver, opcionalmente solo los que están en ciertos estados."""
-    return [a_modelo(Practica, f) for f in
-            filas('SELECT v.* FROM fn_practicas_visibles(%s, %s) f JOIN v_practica_completa v ON v.id = f.id '
-                  'WHERE %s OR v.estado = ANY(%s::TEXT[]) ORDER BY v.apellidos, v.nombres, v.id',
-                  [*claves, not estados, list(estados)])]
-
-
 @requiere_rol('coordinador', 'tutor_laboral', *TUTORIA)
 def estudiantes(request):
     if request.method == 'POST':
         return procesar(request, ACCIONES_PRACTICA)
     rol, claves = request.usuario_actual.rol, _claves(request)
-    ctx = {'practicas': _practicas(claves), 'estados': Practica.ESTADOS, 'asigna': rol in TUTORIA,
+    ctx = {'practicas': practicas_visibles(request), 'estados': Practica.ESTADOS, 'asigna': rol in TUTORIA,
            'es_coordinador': rol == 'coordinador'}
     if rol in TUTORIA:
         lugares = filas('SELECT * FROM fn_lugares_asignables(%s, %s) ORDER BY es_interna, nombre, id', [claves[1], hoy()])
@@ -462,8 +454,8 @@ def memos(request):
         lista.append(m)
     return render(request, 'tutoria/memos.html', {
         'memos': lista, 'hoy': hoy(),
-        'grupos': [('inicio', 'Memo de inicio', _practicas(claves, 'docs_inicio')),
-                   ('fin', 'Memo de culminación', _practicas(claves, 'cierre'))]})
+        'grupos': [('inicio', 'Memo de inicio', practicas_visibles(request, 'docs_inicio')),
+                   ('fin', 'Memo de culminación', practicas_visibles(request, 'cierre'))]})
 
 
 # ---------------------------------------------------------------------

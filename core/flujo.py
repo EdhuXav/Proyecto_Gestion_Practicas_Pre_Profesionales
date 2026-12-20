@@ -3,12 +3,11 @@
 habilitado -> preferencia -> asignado -> docs_inicio -> memo_inicio -> en_practica -> cierre
 -> memo_fin -> finalizado. La ayudantía de cátedra va de habilitado a ayudantia y memo_fin.
 
-Lee con vistas y funciones y escribe con procedimientos (sql/programables/10_estudiante.sql y
-12_flujo.sql). El único ORM que queda es el QuerySet temporal de visibles().
+No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables/10_estudiante.sql
+y 12_flujo.sql). Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base.
 """
 from django.contrib import messages
 from django.db import DatabaseError, transaction
-from django.db.models.expressions import RawSQL
 from django.shortcuts import redirect
 
 from .bd import a_modelo, fila, filas, valor
@@ -100,15 +99,14 @@ def _claves(request):
     return [request.usuario_actual.id, periodo.id if periodo else None]
 
 
-def visibles(request, cualquier_periodo=False):
-    """Expedientes que el usuario puede ver en el período elegido (la regla está en fn_practicas_visibles).
+def practicas_visibles(request, *estados):
+    """Expedientes que el usuario puede ver en el período elegido, opcionalmente solo los que están en ciertos estados.
 
-    Temporal: devuelve un QuerySet porque las vistas sin migrar le encadenan filtros y orden."""
-    claves = [request.usuario_actual.id, None] if cualquier_periodo else _claves(request)
-    return Practica.objects.select_related(
-        'carrera', 'estudiante', 'empresa', 'convenio', 'tutor_laboral', 'asignado_por', 'pref_empresa',
-        'memo_inicio', 'memo_fin', 'periodo').filter(
-        pk__in=RawSQL('SELECT id FROM fn_practicas_visibles(%s, %s, %s)', [*claves, cualquier_periodo]))
+    La regla de quién ve qué está en fn_practicas_visibles."""
+    return [a_modelo(Practica, f) for f in
+            filas('SELECT v.* FROM fn_practicas_visibles(%s, %s) f JOIN v_practica_completa v ON v.id = f.id '
+                  'WHERE %s OR v.estado = ANY(%s::TEXT[]) ORDER BY v.apellidos, v.nombres, v.id',
+                  [*_claves(request), not estados, list(estados)])]
 
 
 def practica_de(request, pk, *estados):

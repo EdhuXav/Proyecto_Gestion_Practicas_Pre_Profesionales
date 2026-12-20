@@ -1,9 +1,8 @@
 """Funciones de apoyo compartidas por las vistas (mensajes de BD, período elegido, correos)."""
-from datetime import datetime, time
+from datetime import datetime
 
 from django.conf import settings
 from django.core.mail import send_mail
-from django.db.models import Q
 from django.utils import timezone
 
 from .bd import a_modelo, filas, valor
@@ -71,27 +70,6 @@ def periodo_seleccionado(request):
             if p.id == elegido:
                 return p
     return periodo_activo(request)
-
-
-def filtro_fechas_periodo(request, periodo, campo):
-    """Filtro para registros sin período propio: pertenecen al período que empezó antes de su
-    fecha, hasta que empieza el siguiente. El período activo llega siempre hasta hoy.
-
-    No consulta la base. Temporal: devuelve un Q para views_coordinacion.py, aún sin migrar."""
-    if not periodo:
-        return Q()
-    orden = sorted(periodos_todos(request), key=lambda p: (p.fecha_inicio, p.id))
-    i = next(n for n, p in enumerate(orden) if p.id == periodo.id)
-    filtro = Q()
-    if i > 0:
-        filtro &= Q(**{f'{campo}__gte': _inicio_dia(periodo.fecha_inicio)})
-    if i < len(orden) - 1 and periodo.estado != 'activo':
-        filtro &= Q(**{f'{campo}__lt': _inicio_dia(orden[i + 1].fecha_inicio)})
-    return filtro
-
-
-def _inicio_dia(fecha):
-    return timezone.make_aware(datetime.combine(fecha, time.min))
 
 
 def entero(valor, defecto=None):

@@ -7,7 +7,7 @@ Revisión del 20/12/2026 en la base de desarrollo, buscando su uso en `core/*.py
 
 | Objeto | Dónde se usa |
 |---|---|
-| `fn_validar_cedula` | `core/views_coordinacion.py`, `sp_solicitar_correccion`, `tf_usuario_validar_cedula`, `cur_revisar_solicitudes` |
+| `fn_validar_cedula` | `fn_verificar_cedulas`, `sp_solicitar_correccion`, `tf_usuario_validar_cedula`, `cur_revisar_solicitudes` |
 | `sp_registrar_estudiante` | `core/views.py` |
 | `sp_activar_periodo` | `core/views.py` |
 | `tf_usuario_validar_cedula` (`trg_usuario_validar_cedula`) | Disparador activo en `usuario` |
