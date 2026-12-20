@@ -23,3 +23,11 @@ def valor(sql, params=()):
         cur.execute(sql, params)
         f = cur.fetchone() if cur.description else None
     return f[0] if f else None
+
+
+def a_modelo(modelo, f):
+    """Carga una fila ya leída en un modelo, sin consultar la base.
+
+    Temporal: los módulos que aún usan el ORM necesitan instancias para sus filtros y relaciones."""
+    campos = [c.attname for c in modelo._meta.concrete_fields if hasattr(f, c.attname)]
+    return modelo.from_db(connection.alias, campos, [getattr(f, c) for c in campos])
