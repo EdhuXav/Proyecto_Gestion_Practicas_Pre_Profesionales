@@ -41,6 +41,18 @@ def _carreras():
             filas('SELECT id, nombre, facultad_id, facultad__nombre FROM v_carrera_detalle ORDER BY facultad__nombre, nombre, id')]
 
 
+def landing(request):
+    """Página pública de presentación. Muestra el período activo si la base responde."""
+    try:
+        periodo = periodo_activo(request)
+    except Exception:  # La portada no debe caerse si la base no está disponible.
+        periodo = None
+    return render(request, 'landing.html', {
+        'periodo': periodo,
+        'sesion': obtener_usuario_actual(request),
+    })
+
+
 def login(request):
     # Si ya hay sesion valida, redirige al dashboard de su rol.
     actual = obtener_usuario_actual(request)

@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+{% load static %}
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SIGPP — Sistema de Gestión de Prácticas Preprofesionales</title>
+  <link rel="stylesheet" href="{% static 'css/sgpp.css' %}?v={{ version_estaticos }}" />
+</head>
+<body class="page-landing">
+
+  <header class="topbar lp-nav">
+    <a class="topbar__brand" href="#inicio"><b>SIGPP</b><span>Sistema de Gestión de Prácticas Preprofesionales</span></a>
+    <nav aria-label="Principal">
+      <ul class="lp-nav__links">
+        <li><a href="#inicio">Inicio</a></li>
+        <li><a href="#beneficios">¿Qué ofrece?</a></li>
+        <li><a href="#como-funciona">¿Cómo funciona?</a></li>
+        <li><a href="#acceso">Acceso</a></li>
+      </ul>
+    </nav>
+    <div class="lp-nav__acciones">
+      {% if sesion %}
+      <a href="{{ inicio_url }}" class="lp-btn lp-btn--claro lp-btn--sm">Ir a mi inicio</a>
+      {% else %}
+      <a href="{% url 'registro' %}" class="lp-btn lp-btn--linea lp-btn--sm">Registrarse</a>
+      <a href="{% url 'login' %}" class="lp-btn lp-btn--claro lp-btn--sm">Iniciar sesión</a>
+      {% endif %}
+    </div>
+  </header>
+
+  <main id="inicio" class="lp">
+    <section class="lp-hero">
+      <div class="lp-wrap lp-hero__grid">
+        <div class="lp-sube">
+          <span class="lp-eyebrow"><span class="lp-punto"></span>{% if periodo %}{{ periodo.nombre }}{% else %}Prácticas preprofesionales{% endif %}</span>
+          <h1>Gestiona tus prácticas preprofesionales en un solo lugar</h1>
+          <p>SIGPP reúne a estudiantes, coordinación de carrera, tutores académicos y tutores laborales para llevar las prácticas de principio a fin: desde el listado de habilitados hasta la resolución de culminación.</p>
+          <div class="lp-hero__cta">
+            <a href="{% if sesion %}{{ inicio_url }}{% else %}{% url 'login' %}{% endif %}" class="lp-btn lp-btn--main">
+              <span>Acceder al sistema</span>
+              <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            </a>
+            <a href="#beneficios" class="lp-btn lp-btn--linea-verde">Conocer más</a>
+          </div>
+          <div class="lp-metricas">
+            <div><b>100 % digital</b><span>Anexos y resoluciones en PDF</span></div>
+            <div><b>En tiempo real</b><span>Estado de cada expediente</span></div>
+            <div><b>5 perfiles</b><span>Estudiantes, tutores y coordinación</span></div>
+          </div>
+        </div>
+
+        <aside class="lp-panel lp-sube" aria-label="Resumen de la plataforma SIGPP">
+          <div class="lp-panel__head"><span>SIGPP · Universidad Técnica Estatal de Quevedo</span><span class="tag tag--ok">En línea</span></div>
+          <div class="lp-panel__periodo">
+            <small>Período académico actual</small>
+            {% if periodo %}
+            <b>{{ periodo.nombre }}</b>
+            <span>Del {{ periodo.fecha_inicio|date:"d/m/Y" }} al {{ periodo.fecha_fin|date:"d/m/Y" }}</span>
+            {% else %}
+            <b>Por anunciar</b>
+            <span>La coordinación publicará el próximo período</span>
+            {% endif %}
+          </div>
+          <div class="lp-panel__dos">
+            <div><small>Prácticas</small><b>240 horas</b></div>
+            <div><small>Convenios</small><b class="lp-verde">Vigentes</b></div>
+          </div>
+          <ul class="lp-perfiles">
+            <li class="is-on"><span>Estudiantes</span><small>Elegir lugar y entregar</small></li>
+            <li><span>Tutoría académica</span><small>Asignar y revisar</small></li>
+            <li><span>Tutor laboral</span><small>Aprobar informes</small></li>
+            <li><span>Coordinación de carrera</span><small>Emitir resoluciones</small></li>
+          </ul>
+        </aside>
+      </div>
+    </section>
+
+    <section id="beneficios" class="lp-seccion">
+      <div class="lp-wrap">
+        <div class="lp-seccion__head">
+          <small>¿Para qué sirve SIGPP?</small>
+          <h2>Todo el proceso de prácticas, claro y ordenado</h2>
+          <p>Desde que la coordinación envía el listado de estudiantes habilitados hasta que se emite la resolución de culminación.</p>
+        </div>
+
+        <div class="lp-fila">
+          <div class="lp-fila__texto">
+            <small>Para estudiantes</small>
+            <h3>Elige tu lugar y entrega tus documentos sin filas</h3>
+            <p>Crea tu cuenta con tu cédula y correo, elige entre las empresas con convenio vigente o los departamentos de la universidad, completa tu planificación y descarga los anexos ya llenos con tus datos.</p>
+            <ul class="lp-checks">
+              <li><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Planificación de 240 horas sin contar feriados</span></li>
+              <li><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Informes mensuales, documento técnico e informe final en línea</span></li>
+            </ul>
+          </div>
+          <div class="lp-tarjeta">
+            <small class="lp-tarjeta__label">Tu recorrido</small>
+            <ol class="lp-pasos">
+              <li><b>Paso 1</b><span>Elegir el lugar de prácticas</span></li>
+              <li><b>Paso 2</b><span>Planificación y anexos firmados</span></li>
+              <li><b>Paso 3</b><span>Resolución de inicio y prácticas</span></li>
+              <li class="is-ok"><b>Paso 4</b><span>Informe final y resolución de fin</span></li>
+            </ol>
+          </div>
+        </div>
+
+        <div class="lp-fila lp-fila--inv" id="como-funciona">
+          <div class="lp-fila__texto">
+            <small>Para coordinación y tutores</small>
+            <h3>Convenios, asignaciones y resoluciones en un solo panel</h3>
+            <p>La tutoría registra empresas y convenios, asigna a cada estudiante con su tutor laboral, revisa los documentos y emite los memos. La coordinación emite las resoluciones y obtiene la matriz de prácticas sin llenarla a mano.</p>
+            <ul class="lp-checks">
+              <li><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Control de convenios vigentes, por vencer y cupos</span></li>
+              <li><svg class="ico" width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span>Expediente completo y Auditoría del sistema</span></li>
+            </ul>
+          </div>
+          <div class="lp-tarjeta">
+            <small class="lp-tarjeta__label">Gestión académica</small>
+            <div class="lp-estados">
+              <div><b>Períodos y estudiantes habilitados</b><span>Listado del SGA y consulta de períodos anteriores</span></div>
+              <div><b>Memos y resoluciones</b><span>Inicio y culminación, listos en PDF</span></div>
+              <div class="is-gris"><b>Seguimiento y visitas</b><span>Horas, informes atrasados e imprevistos</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="acceso" class="lp-banda">
+      <div class="lp-wrap lp-banda__in">
+        <div>
+          <h2>¿Listo para comenzar?</h2>
+          <p>Inicia sesión con tu correo o regístrate como estudiante para empezar tus prácticas preprofesionales.</p>
+        </div>
+        <a href="{% if sesion %}{{ inicio_url }}{% else %}{% url 'login' %}{% endif %}" class="lp-btn lp-btn--claro">
+          <span>{% if sesion %}Ir a mi inicio{% else %}Ir al inicio de sesión{% endif %}</span>
+          <svg class="ico" width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+        </a>
+      </div>
+    </section>
+  </main>
+
+  {% include "partials/footer.html" %}
+</body>
+</html>
