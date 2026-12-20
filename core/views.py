@@ -1,7 +1,7 @@
 """Inicio de sesión, registro, períodos y administración.
 
-No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables/16_administracion.sql
-y los anteriores). Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base."""
+No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables).
+Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base."""
 import csv
 
 from django.contrib.auth.hashers import check_password, make_password
@@ -528,7 +528,7 @@ def admin_usuarios(request):
                 except Exception as exc:
                     raw = str(getattr(exc, '__cause__', exc)).split('\n')[0].replace('ERROR:', '').strip()
                     if 'usuario_rol_check' in raw:
-                        raw = 'falta ejecutar sql/08_flujo_practicas_laborales.sql para habilitar este rol.'
+                        raw = 'la base de datos no admite este rol: revisa que se haya instalado con sql/schema.sql.'
                     error = f'No se pudo guardar el usuario: {raw}' if raw else 'No se pudo guardar el usuario.'
 
         elif action == 'toggle_activo':

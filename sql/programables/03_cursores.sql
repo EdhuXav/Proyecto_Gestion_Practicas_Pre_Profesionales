@@ -1,11 +1,10 @@
 -- =====================================================================
 -- 03_cursores.sql
--- 10 funciones con cursores explícitos, sobre el modelo vigente.
+-- 10 funciones con cursores explícitos.
 -- Ninguna página las usa: son consultas de apoyo para el editor SQL (ejemplos en
 -- sql/demo_cursores_disparadores.sql). Todas leen, salvo cur_depurar_sesiones, que borra
 -- las sesiones vencidas.
--- Al funcionar usan fn_documentos_estudiante (10_estudiante.sql), fn_cupos_usados (12_flujo.sql)
--- y fn_lugares_asignables (14_tutoria.sql).
+-- Orden de instalación: schema.sql, 04, 01, 02, 03 y 05.
 -- Es repetible: no borra tablas ni registros.
 -- =====================================================================
 BEGIN;

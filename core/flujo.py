@@ -3,8 +3,8 @@
 habilitado -> preferencia -> asignado -> docs_inicio -> memo_inicio -> en_practica -> cierre
 -> memo_fin -> finalizado. La ayudantía de cátedra va de habilitado a ayudantia y memo_fin.
 
-No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables/10_estudiante.sql
-y 12_flujo.sql). Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base.
+No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables).
+Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base.
 """
 from django.contrib import messages
 from django.db import DatabaseError, transaction

@@ -1,7 +1,12 @@
 # Limpieza de programables antiguos
 
-**Hecha el 20/12/2026** en la base de desarrollo con `sql/programables/17_limpieza.sql`. Las demás bases deben ejecutar
-los archivos de `sql/programables/` por su número; el 17 va al final. Las definiciones eliminadas se pueden recuperar de Git.
+**Hecha el 20/12/2026** en la base de desarrollo con `17_limpieza.sql`, que después se retiró del
+proyecto: una base nueva no lo necesita.
+
+Si otra base todavía tiene los programables del modelo anterior, recupera los archivos del commit `62d62e2` y ejecuta allí,
+en este orden: `sql/07_modulos_faltantes.sql`, `sql/08_flujo_practicas_laborales.sql`, los de `sql/programables/` por su
+número (01 a 17) y, al final, los cinco actuales. No ejecutes el `schema.sql` de ese commit: borra las tablas. Para ver el archivo de limpieza:
+`git show 62d62e2:sql/programables/17_limpieza.sql`.
 
 ## 1. Conservados, sin permiso público
 
@@ -11,7 +16,7 @@ los archivos de `sql/programables/` por su número; el 17 va al final. Las defin
 | `sp_registrar_estudiante` | 05 | `core/views.py` |
 | `sp_activar_periodo` | 05 | `sp_crear_periodo`, `sp_cambiar_estado_periodo` |
 | `tf_usuario_validar_cedula`, `tf_usuario_normalizar` | 02 | Disparadores de `usuario` |
-| `usuario_datos_fijos` | `schema.sql` | Disparador de `usuario` |
+| `usuario_datos_fijos` | 02 | Disparador de `usuario` |
 | `tf_solicitud_resolver` | 02 | Disparador de `solicitud_correccion` |
 
 ## 2. Disparadores adaptados (`02_disparadores.sql`)
@@ -43,11 +48,14 @@ los archivos de `sql/programables/` por su número; el 17 va al final. Las defin
 ## 4. Eliminados sin reemplazo directo
 
 - Disparadores con su función: `convocatoria_valida_trg`, `inscripcion_fecha_fija_trg`, `periodo_fechas_validas_trg`.
-- Los demás procedimientos, vistas y funciones del modelo anterior: la lista completa está en `17_limpieza.sql`.
+- Los demás procedimientos, vistas y funciones del modelo anterior: la lista completa está en `17_limpieza.sql`
+  del commit `62d62e2`.
 
 ## 5. Pendiente: decidir
 
 - Tablas del modelo anterior, sin uso: `convocatoria`, `convocatoria_carrera`, `vacante`, `inscripcion`, `record_academico`,
   `verificacion`, `asignacion`, `evaluacion`, `delegacion`, `delegacion_convocatoria`, `propuesta` y `desistimiento`.
   Solo `convocatoria` y `convocatoria_carrera` tienen datos (una fila cada una). No se han tocado.
-- La columna `carrera.min_asignaturas` ya no se usa, pero la tabla la exige.
+- La columna `carrera.min_asignaturas` ya no se usa, pero la tabla la exige y `sp_crear_carrera` la escribe.
+- Las columnas `empresa.activo` y `convenio.activo` existen solo en la base de desarrollo. Ningún archivo ni pantalla
+  las usa, y `schema.sql` no las crea.

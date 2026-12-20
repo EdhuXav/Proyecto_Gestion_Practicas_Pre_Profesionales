@@ -9,7 +9,7 @@
 --          propios datos, hace las pruebas, muestra una tabla con todos los
 --          resultados y lo deshace todo. No deja nada guardado.
 --
--- Requiere los archivos 01 a 17 de sql/programables.
+-- Requiere sql/schema.sql y los cinco archivos de sql/programables.
 -- =====================================================================
 
 -- =====================================================================

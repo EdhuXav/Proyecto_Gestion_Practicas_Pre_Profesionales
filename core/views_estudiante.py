@@ -1,7 +1,7 @@
 """Portal del estudiante: lugar de prácticas, planificación y documentos.
 
 No usa el ORM: lee con vistas y funciones y escribe con procedimientos
-(sql/programables/10_estudiante.sql). Los errores de validación de la base
+(sql/programables). Los errores de validación de la base
 llegan como DatabaseError y procesar() los muestra al usuario."""
 import json
 from types import SimpleNamespace

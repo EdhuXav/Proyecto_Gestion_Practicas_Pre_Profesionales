@@ -1,10 +1,10 @@
 -- =====================================================================
 -- 02_disparadores.sql
--- 10 disparadores y sus funciones asociadas, sobre el modelo vigente
--- (usuario, practica, resolucion, documento, visita y solicitud_correccion).
--- Requiere las tablas de 08_flujo_practicas_laborales.sql y 01_funciones.sql; al funcionar usa
--- fn_cupos_usados (12_flujo.sql).
+-- 10 disparadores (T01 a T10) con sus funciones y la regla de datos fijos (T11), sobre
+-- usuario, practica, resolucion, documento, visita y solicitud_correccion.
+-- Orden de instalación: schema.sql, 04, 01, 02, 03 y 05.
 -- Es repetible: no borra tablas ni registros.
+-- Ejemplos de cada uno: sql/demo_cursores_disparadores.sql.
 -- =====================================================================
 BEGIN;
 
@@ -292,6 +292,32 @@ CREATE TRIGGER trg_solicitud_resolver
     FOR EACH ROW EXECUTE FUNCTION tf_solicitud_resolver();
 
 -- ---------------------------------------------------------------------
+-- T11 | Disparador: usuario_datos_fijos_trg
+--       Regla de datos fijos: tras el registro no se modifican cédula, nombres,
+--       apellidos ni carrera. Solo una corrección aprobada puede cambiarlos
+--       (la aplicación activa app.permitir_correccion dentro de su transacción).
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION usuario_datos_fijos() RETURNS trigger AS $$
+BEGIN
+    IF current_setting('app.permitir_correccion', true) IS DISTINCT FROM 'on' THEN
+        IF NEW.cedula    IS DISTINCT FROM OLD.cedula
+        OR NEW.nombres   IS DISTINCT FROM OLD.nombres
+        OR NEW.apellidos IS DISTINCT FROM OLD.apellidos
+        OR NEW.carrera_id IS DISTINCT FROM OLD.carrera_id THEN
+            RAISE EXCEPTION 'Los datos de registro (cédula, nombres, apellidos y carrera) no pueden modificarse; solicite una corrección.'
+                USING ERRCODE = 'P0001';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS usuario_datos_fijos_trg ON usuario;
+CREATE TRIGGER usuario_datos_fijos_trg
+    BEFORE UPDATE ON usuario
+    FOR EACH ROW EXECUTE FUNCTION usuario_datos_fijos();
+
+-- ---------------------------------------------------------------------
 -- PERMISOS: nada de esto se expone por la API pública de Supabase
 -- ---------------------------------------------------------------------
 DO $$
@@ -311,7 +337,7 @@ BEGIN
               AND p.proname IN ('tf_usuario_validar_cedula', 'tf_usuario_normalizar', 'tf_practica_validar',
                                 'tf_practica_hay_cupo', 'tf_resolucion_requiere_memo', 'tf_documento_calcular',
                                 'tf_practica_reubicar', 'tf_visita_validar', 'tf_practica_bitacora',
-                                'tf_solicitud_resolver')
+                                'tf_solicitud_resolver', 'usuario_datos_fijos')
         LOOP
             EXECUTE format('REVOKE ALL ON ROUTINE %s FROM %s', v_objeto, v_rol);
         END LOOP;

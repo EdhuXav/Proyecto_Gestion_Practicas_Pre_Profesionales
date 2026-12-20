@@ -1,7 +1,7 @@
 """Páginas compartidas por los roles: inicio, expediente, matriz, imprevistos y descargas.
 
-No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables/13_comunes.sql
-y los anteriores). Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base."""
+No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables).
+Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base."""
 import csv
 import mimetypes
 

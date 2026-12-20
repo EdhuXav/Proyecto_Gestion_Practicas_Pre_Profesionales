@@ -1,7 +1,7 @@
 """Módulos de la tutora de prácticas (tutor académico) y del coordinador de área, que puede suplirla.
 
-No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables/14_tutoria.sql
-y los anteriores). Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base."""
+No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables).
+Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base."""
 from datetime import datetime
 from types import SimpleNamespace
 

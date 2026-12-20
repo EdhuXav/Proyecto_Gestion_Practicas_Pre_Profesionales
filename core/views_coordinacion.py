@@ -1,7 +1,7 @@
 """Módulos del Coordinador de Carrera: habilitados, resoluciones, formatos, solicitudes y notificaciones.
 
-No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables/15_coordinacion.sql
-y los anteriores). Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base."""
+No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables).
+Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base."""
 import csv
 import io
 import json
