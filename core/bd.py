@@ -29,7 +29,7 @@ def a_modelo(modelo, f):
     """Carga una fila ya leída en un modelo, sin consultar la base.
 
     Las columnas relacion__campo cargan también el objeto relacionado (p.empresa.nombre).
-    Temporal: los módulos que aún usan el ORM necesitan instancias para sus filtros y relaciones."""
+    Así las plantillas conservan los métodos del modelo (get_estado_display, str, etc.)."""
     datos, campos, valores, relaciones = vars(f), [], [], {}
     for c in modelo._meta.concrete_fields:
         clave = next((k for k in (c.attname, c.column) if k in datos), None)

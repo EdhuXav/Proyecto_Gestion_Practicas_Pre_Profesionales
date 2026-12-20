@@ -65,7 +65,7 @@
           </label>
           <div class="bar-actions">
             <button type="submit" class="btn-secondary">Filtrar</button>
-            <a class="btn-fill" href="{% url 'admin_bitacora_exportar' %}?q={{ q|urlencode }}&accion={{ accion|urlencode }}&entidad={{ entidad|urlencode }}">
+            <a class="btn-fill" href="{% url 'admin_bitacora_exportar' %}?q={{ q|urlencode }}&accion={{ accion_filtro|urlencode }}&entidad={{ entidad_filtro|urlencode }}">
               <svg class="ico" width="20" height="20"><use href="#i-download"/></svg> Exportar auditoría
             </a>
           </div>

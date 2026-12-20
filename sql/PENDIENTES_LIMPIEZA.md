@@ -9,7 +9,7 @@ Revisión del 20/12/2026 en la base de desarrollo, buscando su uso en `core/*.py
 |---|---|
 | `fn_validar_cedula` | `fn_verificar_cedulas`, `sp_solicitar_correccion`, `tf_usuario_validar_cedula`, `cur_revisar_solicitudes` |
 | `sp_registrar_estudiante` | `core/views.py` |
-| `sp_activar_periodo` | `core/views.py` |
+| `sp_activar_periodo` | `sp_crear_periodo`, `sp_cambiar_estado_periodo` |
 | `tf_usuario_validar_cedula` (`trg_usuario_validar_cedula`) | Disparador activo en `usuario` |
 | `tf_usuario_normalizar` (`trg_usuario_normalizar`) | Disparador activo en `usuario` |
 | `usuario_datos_fijos` (`usuario_datos_fijos_trg`) | Disparador activo en `usuario` |
@@ -28,6 +28,7 @@ Revisión del 20/12/2026 en la base de desarrollo, buscando su uso en `core/*.py
 - Procedimiento: `sp_registrar_empresa_con_convenio`
 - Cursores: `cur_convenios_por_vencer`, `cur_depurar_sesiones`, `cur_revisar_solicitudes`
 
+`v_carrera_facultad` y `v_bitacora_detalle` quedaron reemplazadas por `v_carrera_detalle` y `v_bitacora` (16_administracion.sql).
 `v_empresas_convenio` usa `fn_convenio_vigente`: si se elimina una, revisar la otra.
 
 ## 4. Modelo antiguo (convocatoria, vacante, inscripción, asignación...) sin uso desde Python: candidatos a eliminar
