@@ -28,6 +28,21 @@ def valor(sql, params=()):
 def a_modelo(modelo, f):
     """Carga una fila ya leída en un modelo, sin consultar la base.
 
+    Las columnas relacion__campo cargan también el objeto relacionado (p.empresa.nombre).
     Temporal: los módulos que aún usan el ORM necesitan instancias para sus filtros y relaciones."""
-    campos = [c.attname for c in modelo._meta.concrete_fields if hasattr(f, c.attname)]
-    return modelo.from_db(connection.alias, campos, [getattr(f, c) for c in campos])
+    datos, campos, valores, relaciones = vars(f), [], [], {}
+    for c in modelo._meta.concrete_fields:
+        clave = next((k for k in (c.attname, c.column) if k in datos), None)
+        if not clave:
+            continue
+        campos.append(c.attname)
+        valores.append(datos[clave])
+        prefijo = f'{c.name}__'
+        sub = {k[len(prefijo):]: v for k, v in datos.items() if k.startswith(prefijo)}
+        if sub:
+            relaciones[c.name] = None if datos[clave] is None else a_modelo(
+                c.related_model, SimpleNamespace(**sub, **{c.target_field.attname: datos[clave]}))
+    objeto = modelo.from_db(connection.alias, campos, valores)
+    for nombre, relacionado in relaciones.items():
+        setattr(objeto, nombre, relacionado)
+    return objeto
