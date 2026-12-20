@@ -1,50 +1,58 @@
 -- =====================================================================
 -- 03_cursores.sql
--- 10 implementaciones con cursores explícitos
--- Plataforma de asignación y evaluación de prácticas preprofesionales
--- Se ejecuta en PostgreSQL (editor SQL de Supabase) después de 00_datos_prueba.sql.
--- Orden de ejecución: 01, 02, 03, 04, 05 y luego 06_pruebas.sql.
+-- 10 funciones con cursores explícitos, sobre el modelo vigente.
+-- Ninguna página las usa: son consultas de apoyo para el editor SQL (ejemplos en
+-- sql/demo_cursores_disparadores.sql). Todas leen, salvo cur_depurar_sesiones, que borra
+-- las sesiones vencidas.
+-- Al funcionar usan fn_documentos_estudiante (10_estudiante.sql), fn_cupos_usados (12_flujo.sql)
+-- y fn_lugares_asignables (14_tutoria.sql).
+-- Es repetible: no borra tablas ni registros.
 -- =====================================================================
+BEGIN;
 
 -- ---------------------------------------------------------------------
 -- C01 | Cursor: cur_sugerir_asignaciones
+--       Estudiantes que eligieron la empresa, en el orden del listado, y a
+--       quiénes les alcanza el cupo.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_sugerir_asignaciones(p_convocatoria_id INTEGER, p_empresa_id INTEGER)
+DROP FUNCTION IF EXISTS cur_sugerir_asignaciones(INTEGER, INTEGER);
+CREATE FUNCTION cur_sugerir_asignaciones(p_periodo_id INTEGER, p_empresa_id INTEGER)
 RETURNS TABLE (orden INTEGER, nombre_estudiante TEXT, cumple_requisito TEXT, resultado TEXT)
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    c_inscritos CURSOR (cv INTEGER, em INTEGER) FOR
-        SELECT i.id AS id_insc,
-               u.apellidos || ' ' || u.nombres AS nombre,
-               (SELECT v.cumple FROM verificacion v
-                 WHERE v.inscripcion_id = i.id
-                 ORDER BY v.verificado_en DESC, v.id DESC LIMIT 1) AS cumple,
-               EXISTS (SELECT 1 FROM asignacion a
-                        WHERE a.inscripcion_id = i.id AND a.vigente) AS asignado
-        FROM inscripcion i
-        JOIN usuario u ON u.id = i.estudiante_id
-        WHERE i.convocatoria_id = cv AND i.empresa_id = em
-        ORDER BY i.fecha_hora, i.id;
-    r        RECORD;
-    v_libres INTEGER := fn_vacantes_disponibles(p_convocatoria_id, p_empresa_id);
-    v_orden  INTEGER := 0;
+    c_interesados CURSOR (per INTEGER, em INTEGER) FOR
+        SELECT p.apellidos || ' ' || p.nombres AS nombre,
+               p.semestre >= coalesce(q.semestre_minimo, 7) AS cumple,
+               p.empresa_id IS NOT NULL AS asignado
+        FROM practica p
+        LEFT JOIN requisito_carrera q ON q.carrera_id = p.carrera_id
+        WHERE p.periodo_id = per AND p.pref_empresa_id = em
+          AND p.modalidad = 'empresa' AND p.estado <> 'retirado'
+        ORDER BY p.id;
+    r            RECORD;
+    v_libres     INTEGER;
+    v_asignable  BOOLEAN;
+    v_orden      INTEGER := 0;
 BEGIN
-    OPEN c_inscritos(p_convocatoria_id, p_empresa_id);
+    -- libres es NULL cuando el convenio no tiene límite o el lugar es interno.
+    SELECT l.libres INTO v_libres
+    FROM fn_lugares_asignables(p_periodo_id, (now() AT TIME ZONE 'America/Guayaquil')::DATE) l
+    WHERE l.id = p_empresa_id;
+    v_asignable := FOUND;
+
+    OPEN c_interesados(p_periodo_id, p_empresa_id);
     LOOP
-        FETCH c_inscritos INTO r;
+        FETCH c_interesados INTO r;
         EXIT WHEN NOT FOUND;
         v_orden := v_orden + 1;
         orden := v_orden;
         nombre_estudiante := r.nombre;
-        cumple_requisito := CASE WHEN r.cumple IS NULL THEN 'sin verificar'
-                                 WHEN r.cumple THEN 'si' ELSE 'no' END;
+        cumple_requisito := CASE WHEN r.cumple THEN 'si' ELSE 'no' END;
         IF r.asignado THEN
             resultado := 'YA ASIGNADO';
-        ELSIF r.cumple IS NULL THEN
-            resultado := 'SIN VERIFICAR';
         ELSIF NOT r.cumple THEN
             resultado := 'NO CUMPLE';
-        ELSIF v_libres > 0 THEN
+        ELSIF v_asignable AND (v_libres IS NULL OR v_libres > 0) THEN
             resultado := 'ASIGNAR';
             v_libres := v_libres - 1;
         ELSE
@@ -52,40 +60,40 @@ BEGIN
         END IF;
         RETURN NEXT;
     END LOOP;
-    CLOSE c_inscritos;
+    CLOSE c_interesados;
 END;
 $$;
 
 -- ---------------------------------------------------------------------
--- C02 | Cursor: cur_inscritos_sin_verificar
+-- C02 | Cursor: cur_documentos_sin_revisar
+--       Documentos pendientes de revisión, con su espera y una fila de total.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_inscritos_sin_verificar(p_convocatoria_id INTEGER)
-RETURNS TABLE (id_inscripcion INTEGER, nombre_estudiante TEXT, nombre_empresa TEXT,
+CREATE OR REPLACE FUNCTION cur_documentos_sin_revisar(p_periodo_id INTEGER)
+RETURNS TABLE (id_documento INTEGER, nombre_estudiante TEXT, documento_entregado TEXT,
                dias_espera INTEGER, prioridad TEXT)
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    c_pendientes CURSOR (cv INTEGER) FOR
-        SELECT i.id AS id_insc, u.apellidos || ' ' || u.nombres AS nombre,
-               e.nombre AS empresa, i.fecha_hora
-        FROM inscripcion i
-        JOIN usuario u ON u.id = i.estudiante_id
-        JOIN empresa e ON e.id = i.empresa_id
-        WHERE i.convocatoria_id = cv
-          AND NOT EXISTS (SELECT 1 FROM verificacion v WHERE v.inscripcion_id = i.id)
-        ORDER BY i.fecha_hora, i.id;
+    c_pendientes CURSOR (per INTEGER) FOR
+        SELECT d.id AS id_doc, p.apellidos || ' ' || p.nombres AS nombre,
+               d.tipo || CASE WHEN d.tipo = 'informe_mensual' THEN ' n.º ' || d.numero ELSE '' END AS documento,
+               d.subido_en
+        FROM documento d
+        JOIN practica p ON p.id = d.practica_id
+        WHERE p.periodo_id = per AND p.estado <> 'retirado' AND d.estado = 'pendiente'
+        ORDER BY d.subido_en, d.id;
     r           RECORD;
     v_urgentes  INTEGER := 0;
     v_total     INTEGER := 0;
 BEGIN
-    OPEN c_pendientes(p_convocatoria_id);
+    OPEN c_pendientes(p_periodo_id);
     LOOP
         FETCH c_pendientes INTO r;
         EXIT WHEN NOT FOUND;
         v_total := v_total + 1;
-        id_inscripcion := r.id_insc;
+        id_documento := r.id_doc;
         nombre_estudiante := r.nombre;
-        nombre_empresa := r.empresa;
-        dias_espera := floor(extract(epoch FROM (now() - r.fecha_hora)) / 86400)::INTEGER;
+        documento_entregado := r.documento;
+        dias_espera := floor(extract(epoch FROM (now() - r.subido_en)) / 86400)::INTEGER;
         IF dias_espera >= 5 THEN
             prioridad := 'URGENTE';
             v_urgentes := v_urgentes + 1;
@@ -98,9 +106,9 @@ BEGIN
     END LOOP;
     CLOSE c_pendientes;
 
-    id_inscripcion := NULL;
-    nombre_estudiante := 'TOTAL SIN VERIFICAR: ' || v_total;
-    nombre_empresa := NULL;
+    id_documento := NULL;
+    nombre_estudiante := 'TOTAL SIN REVISAR: ' || v_total;
+    documento_entregado := NULL;
     dias_espera := NULL;
     prioridad := v_urgentes || ' urgente(s)';
     RETURN NEXT;
@@ -108,64 +116,56 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------
--- C03 | Cursor: cur_proponer_reubicacion
+-- C03 | Cursor: cur_proponer_lugares
+--       A cada estudiante que espera lugar le propone una empresa con cupo,
+--       primero de su ciudad. Un cursor dentro de otro.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_proponer_reubicacion(p_convocatoria_id INTEGER)
-RETURNS TABLE (id_inscripcion INTEGER, nombre_estudiante TEXT, ciudad_estudiante TEXT,
+CREATE OR REPLACE FUNCTION cur_proponer_lugares(p_periodo_id INTEGER)
+RETURNS TABLE (id_practica INTEGER, nombre_estudiante TEXT, ciudad_estudiante TEXT,
                empresa_sugerida TEXT, criterio TEXT)
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    c_pendientes CURSOR (cv INTEGER) FOR
-        SELECT i.id AS id_insc, u.apellidos || ' ' || u.nombres AS nombre, u.ciudad AS ciudad_est
-        FROM inscripcion i
-        JOIN usuario u ON u.id = i.estudiante_id
-        WHERE i.convocatoria_id = cv
-          AND COALESCE((SELECT v.cumple FROM verificacion v
-                         WHERE v.inscripcion_id = i.id
-                         ORDER BY v.verificado_en DESC, v.id DESC LIMIT 1), FALSE)
-          AND NOT EXISTS (SELECT 1 FROM asignacion a WHERE a.inscripcion_id = i.id AND a.vigente)
-        ORDER BY i.fecha_hora, i.id;
-    c_empresas CURSOR (cv INTEGER, ciu TEXT) FOR
-        SELECT e.id AS id_emp, e.nombre AS nombre_emp, e.ciudad AS ciudad_emp
-        FROM empresa e
-        JOIN vacante va ON va.empresa_id = e.id AND va.convocatoria_id = cv
-        WHERE fn_convenio_vigente(e.id)
-        ORDER BY (e.ciudad = ciu) DESC, e.nombre;
+    c_pendientes CURSOR (per INTEGER) FOR
+        SELECT p.id AS id_prac, p.apellidos || ' ' || p.nombres AS nombre, u.ciudad AS ciudad_est
+        FROM practica p
+        LEFT JOIN usuario u ON u.id = p.estudiante_id
+        WHERE p.periodo_id = per AND p.modalidad = 'empresa' AND p.estado IN ('habilitado', 'preferencia')
+        ORDER BY p.id;
+    c_empresas CURSOR (per INTEGER, hoy DATE, ciu TEXT) FOR
+        SELECT l.id AS id_emp, l.nombre AS nombre_emp, l.libres,
+               coalesce(lower(l.ciudad) = lower(ciu), FALSE) AS misma_ciudad
+        FROM fn_lugares_asignables(per, hoy) l
+        WHERE NOT l.es_interna
+        ORDER BY coalesce(lower(l.ciudad) = lower(ciu), FALSE) DESC, l.nombre, l.id;
     p        RECORD;
     e        RECORD;
-    v_usadas JSONB := '{}'::JSONB;
-    v_libres INTEGER;
+    v_hoy    DATE  := (now() AT TIME ZONE 'America/Guayaquil')::DATE;
+    v_usadas JSONB := '{}'::JSONB;   -- cupos ya propuestos en este recorrido
+    v_n      INTEGER;
 BEGIN
-    OPEN c_pendientes(p_convocatoria_id);
+    OPEN c_pendientes(p_periodo_id);
     LOOP
         FETCH c_pendientes INTO p;
         EXIT WHEN NOT FOUND;
-        id_inscripcion := p.id_insc;
+        id_practica := p.id_prac;
         nombre_estudiante := p.nombre;
         ciudad_estudiante := p.ciudad_est;
-        empresa_sugerida := NULL;
-        criterio := NULL;
+        empresa_sugerida := 'SIN CUPO DISPONIBLE';
+        criterio := '-';
 
-        OPEN c_empresas(p_convocatoria_id, p.ciudad_est);
+        OPEN c_empresas(p_periodo_id, v_hoy, p.ciudad_est);
         LOOP
             FETCH c_empresas INTO e;
             EXIT WHEN NOT FOUND;
-            v_libres := fn_vacantes_disponibles(p_convocatoria_id, e.id_emp)
-                        - COALESCE((v_usadas ->> e.id_emp::TEXT)::INTEGER, 0);
-            IF v_libres > 0 THEN
+            v_n := coalesce((v_usadas ->> e.id_emp::TEXT)::INTEGER, 0);
+            IF e.libres IS NULL OR e.libres > v_n THEN
                 empresa_sugerida := e.nombre_emp;
-                criterio := CASE WHEN e.ciudad_emp = p.ciudad_est THEN 'misma ciudad' ELSE 'otra ciudad' END;
-                v_usadas := jsonb_set(v_usadas, ARRAY[e.id_emp::TEXT],
-                                      to_jsonb(COALESCE((v_usadas ->> e.id_emp::TEXT)::INTEGER, 0) + 1));
+                criterio := CASE WHEN e.misma_ciudad THEN 'misma ciudad' ELSE 'otra ciudad' END;
+                v_usadas := v_usadas || jsonb_build_object(e.id_emp::TEXT, v_n + 1);
                 EXIT;
             END IF;
         END LOOP;
         CLOSE c_empresas;
-
-        IF empresa_sugerida IS NULL THEN
-            empresa_sugerida := 'SIN VACANTE DISPONIBLE';
-            criterio := '-';
-        END IF;
         RETURN NEXT;
     END LOOP;
     CLOSE c_pendientes;
@@ -184,8 +184,9 @@ DECLARE
         FROM empresa e
         JOIN convenio c ON c.empresa_id = e.id
         GROUP BY e.id, e.nombre
-        ORDER BY max(c.fecha_fin);
-    r RECORD;
+        ORDER BY max(c.fecha_fin), e.nombre;
+    r     RECORD;
+    v_hoy DATE := (now() AT TIME ZONE 'America/Guayaquil')::DATE;
 BEGIN
     OPEN c_convenios;
     LOOP
@@ -193,7 +194,7 @@ BEGIN
         EXIT WHEN NOT FOUND;
         nombre_empresa := r.empresa;
         vence_el := r.fin;
-        dias_restantes := r.fin - current_date;
+        dias_restantes := r.fin - v_hoy;
         IF dias_restantes < 0 THEN
             alerta := 'VENCIDO';
         ELSIF dias_restantes <= 7 THEN
@@ -211,82 +212,99 @@ $$;
 
 -- ---------------------------------------------------------------------
 -- C05 | Cursor: cur_resumen_periodo
+--       Estudiantes de cada carrera en el período, con acumulado y total.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_resumen_periodo(p_periodo_id INTEGER)
-RETURNS TABLE (nombre_convocatoria TEXT, estado_convocatoria TEXT, inscritos INTEGER,
-               asignados INTEGER, inscritos_acumulados INTEGER)
+DROP FUNCTION IF EXISTS cur_resumen_periodo(INTEGER);
+CREATE FUNCTION cur_resumen_periodo(p_periodo_id INTEGER)
+RETURNS TABLE (nombre_carrera TEXT, habilitados INTEGER, con_lugar INTEGER, finalizados INTEGER,
+               retirados INTEGER, habilitados_acumulados INTEGER)
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    c_convocatorias CURSOR (pid INTEGER) FOR
-        SELECT c.id AS id_conv, c.nombre AS nombre_conv,
-               fn_estado_convocatoria(c.apertura, c.cierre) AS estado_conv,
-               (SELECT count(*) FROM inscripcion i WHERE i.convocatoria_id = c.id)::INTEGER AS n_inscritos,
-               (SELECT count(*) FROM asignacion a
-                  JOIN inscripcion i ON i.id = a.inscripcion_id
-                 WHERE a.vigente AND i.convocatoria_id = c.id)::INTEGER AS n_asignados
-        FROM convocatoria c
-        WHERE c.periodo_id = pid
-        ORDER BY c.apertura, c.id;
-    r             RECORD;
-    v_acum        INTEGER := 0;
-    v_asig_total  INTEGER := 0;
+    c_carreras CURSOR (per INTEGER) FOR
+        SELECT c.nombre,
+               count(*)::INTEGER AS n_habilitados,
+               (count(*) FILTER (WHERE p.empresa_id IS NOT NULL AND p.estado <> 'retirado'))::INTEGER AS n_lugar,
+               (count(*) FILTER (WHERE p.estado = 'finalizado'))::INTEGER AS n_finalizados,
+               (count(*) FILTER (WHERE p.estado = 'retirado'))::INTEGER AS n_retirados
+        FROM practica p
+        JOIN carrera c ON c.id = p.carrera_id
+        WHERE p.periodo_id = per
+        GROUP BY c.id, c.nombre
+        ORDER BY c.nombre, c.id;
+    r              RECORD;
+    v_acum         INTEGER := 0;
+    v_lugar        INTEGER := 0;
+    v_finalizados  INTEGER := 0;
+    v_retirados    INTEGER := 0;
 BEGIN
-    OPEN c_convocatorias(p_periodo_id);
+    OPEN c_carreras(p_periodo_id);
     LOOP
-        FETCH c_convocatorias INTO r;
+        FETCH c_carreras INTO r;
         EXIT WHEN NOT FOUND;
-        v_acum := v_acum + r.n_inscritos;
-        v_asig_total := v_asig_total + r.n_asignados;
-        nombre_convocatoria := r.nombre_conv;
-        estado_convocatoria := r.estado_conv;
-        inscritos := r.n_inscritos;
-        asignados := r.n_asignados;
-        inscritos_acumulados := v_acum;
+        v_acum := v_acum + r.n_habilitados;
+        v_lugar := v_lugar + r.n_lugar;
+        v_finalizados := v_finalizados + r.n_finalizados;
+        v_retirados := v_retirados + r.n_retirados;
+        nombre_carrera := r.nombre;
+        habilitados := r.n_habilitados;
+        con_lugar := r.n_lugar;
+        finalizados := r.n_finalizados;
+        retirados := r.n_retirados;
+        habilitados_acumulados := v_acum;
         RETURN NEXT;
     END LOOP;
-    CLOSE c_convocatorias;
+    CLOSE c_carreras;
 
-    nombre_convocatoria := 'TOTAL DEL PERIODO';
-    estado_convocatoria := NULL;
-    inscritos := v_acum;
-    asignados := v_asig_total;
-    inscritos_acumulados := v_acum;
+    nombre_carrera := 'TOTAL DEL PERIODO';
+    habilitados := v_acum;
+    con_lugar := v_lugar;
+    finalizados := v_finalizados;
+    retirados := v_retirados;
+    habilitados_acumulados := v_acum;
     RETURN NEXT;
 END;
 $$;
 
 -- ---------------------------------------------------------------------
--- C06 | Cursor: cur_recordatorio_inscripcion
+-- C06 | Cursor: cur_recordatorio_estudiantes
+--       A quién recordar y qué le falta: elegir lugar, entregar un documento
+--       o corregir uno devuelto.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_recordatorio_inscripcion(p_convocatoria_id INTEGER)
+CREATE OR REPLACE FUNCTION cur_recordatorio_estudiantes(p_periodo_id INTEGER)
 RETURNS TABLE (numero INTEGER, cedula_estudiante TEXT, nombre_estudiante TEXT, mensaje TEXT)
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    c_estudiantes CURSOR (cv INTEGER) FOR
-        SELECT u.cedula, u.apellidos || ' ' || u.nombres AS nombre, ca.nombre AS carrera
-        FROM usuario u
-        JOIN carrera ca ON ca.id = u.carrera_id
-        WHERE u.rol = 'estudiante' AND u.activo
-          AND EXISTS (SELECT 1 FROM convocatoria_carrera cc
-                       WHERE cc.convocatoria_id = cv AND cc.carrera_id = u.carrera_id)
-          AND NOT EXISTS (SELECT 1 FROM inscripcion i
-                           WHERE i.convocatoria_id = cv AND i.estudiante_id = u.id)
-        ORDER BY u.apellidos, u.nombres;
-    r        RECORD;
-    v_cierre TIMESTAMPTZ;
-    v_n      INTEGER := 0;
+    c_estudiantes CURSOR (per INTEGER) FOR
+        SELECT p.id, p.cedula, p.apellidos || ' ' || p.nombres AS nombre, p.estado
+        FROM practica p
+        WHERE p.periodo_id = per AND p.enviado_en IS NOT NULL
+          AND p.estado IN ('habilitado', 'asignado', 'en_practica', 'ayudantia')
+        ORDER BY p.apellidos, p.nombres, p.id;
+    r       RECORD;
+    v_hoy   DATE := (now() AT TIME ZONE 'America/Guayaquil')::DATE;
+    v_falta TEXT;
+    v_n     INTEGER := 0;
 BEGIN
-    SELECT cierre INTO v_cierre FROM convocatoria WHERE id = p_convocatoria_id;
-    OPEN c_estudiantes(p_convocatoria_id);
+    OPEN c_estudiantes(p_periodo_id);
     LOOP
         FETCH c_estudiantes INTO r;
         EXIT WHEN NOT FOUND;
+        IF r.estado = 'habilitado' THEN
+            v_falta := 'elegir su lugar de prácticas';
+        ELSE
+            SELECT string_agg(CASE d.doc_estado WHEN 'rechazado' THEN 'corregir ' ELSE 'entregar ' END || d.nombre, '; '
+                              ORDER BY d.orden)
+              INTO v_falta
+              FROM fn_documentos_estudiante(r.id, v_hoy) WITH ORDINALITY
+                   AS d (tipo, numero, nombre, etapa, espera, puede_subir, doc_id, doc_estado, doc_observacion, orden)
+             WHERE d.puede_subir AND d.doc_estado IS DISTINCT FROM 'pendiente';
+        END IF;
+        CONTINUE WHEN v_falta IS NULL;
         v_n := v_n + 1;
         numero := v_n;
         cedula_estudiante := r.cedula;
         nombre_estudiante := r.nombre;
-        mensaje := 'Recordatorio: inscríbase en prácticas de ' || r.carrera ||
-                   ' hasta el ' || to_char(v_cierre, 'DD/MM/YYYY');
+        mensaje := 'Recordatorio, le falta: ' || v_falta;
         RETURN NEXT;
     END LOOP;
     CLOSE c_estudiantes;
@@ -294,23 +312,22 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------
--- C07 | Cursor: cur_ranking_empresas_evaluacion
+-- C07 | Cursor: cur_ranking_empresas_visitas
+--       Empresas según el porcentaje de visitas en que el estudiante cumplía.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_ranking_empresas_evaluacion()
-RETURNS TABLE (puesto INTEGER, nombre_empresa TEXT, evaluaciones INTEGER, promedio NUMERIC, categoria TEXT)
+CREATE OR REPLACE FUNCTION cur_ranking_empresas_visitas()
+RETURNS TABLE (puesto INTEGER, nombre_empresa TEXT, visitas INTEGER, porcentaje_cumple NUMERIC, categoria TEXT)
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
     c_empresas CURSOR FOR
-        SELECT e.nombre AS empresa,
-               count(ev.id)::INTEGER AS n,
-               round(avg(CASE ev.valoracion WHEN 'muy bueno' THEN 5 WHEN 'bueno' THEN 4
-                                            WHEN 'regular' THEN 3 WHEN 'malo' THEN 2 ELSE 1 END), 2) AS prom
-        FROM evaluacion ev
-        JOIN asignacion a ON a.id = ev.asignacion_id
-        JOIN empresa e ON e.id = a.empresa_id
+        SELECT e.nombre AS empresa, count(*)::INTEGER AS n,
+               round(100.0 * count(*) FILTER (WHERE v.cumple) / count(*), 2) AS pct
+        FROM visita v
+        JOIN practica p ON p.id = v.practica_id
+        JOIN empresa e  ON e.id = p.empresa_id
         GROUP BY e.id, e.nombre
-        ORDER BY prom DESC, e.nombre;
-    r RECORD;
+        ORDER BY pct DESC, n DESC, e.nombre, e.id;
+    r        RECORD;
     v_puesto INTEGER := 0;
 BEGIN
     OPEN c_empresas;
@@ -320,11 +337,11 @@ BEGIN
         v_puesto := v_puesto + 1;
         puesto := v_puesto;
         nombre_empresa := r.empresa;
-        evaluaciones := r.n;
-        promedio := r.prom;
-        categoria := CASE WHEN r.prom >= 4.5 THEN 'EXCELENTE'
-                          WHEN r.prom >= 3.5 THEN 'BUENA'
-                          WHEN r.prom >= 2.5 THEN 'REGULAR'
+        visitas := r.n;
+        porcentaje_cumple := r.pct;
+        categoria := CASE WHEN r.pct >= 90 THEN 'EXCELENTE'
+                          WHEN r.pct >= 75 THEN 'BUENA'
+                          WHEN r.pct >= 50 THEN 'REGULAR'
                           ELSE 'DEFICIENTE' END;
         RETURN NEXT;
     END LOOP;
@@ -378,45 +395,60 @@ $$;
 
 -- ---------------------------------------------------------------------
 -- C09 | Cursor: cur_empresas_de_ciudad
+--       Empresas de la ciudad con convenio sin vencer, cuántos convenios
+--       tienen cupo y los cupos libres (vacío = sin límite). Un cursor dentro
+--       de otro.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION cur_empresas_de_ciudad(p_ciudad TEXT)
-RETURNS TABLE (nombre_empresa TEXT, convocatorias_con_cupo INTEGER, vacantes_libres INTEGER)
+CREATE OR REPLACE FUNCTION cur_empresas_de_ciudad(p_ciudad TEXT, p_periodo_id INTEGER)
+RETURNS TABLE (nombre_empresa TEXT, convenios_con_cupo INTEGER, cupos_libres INTEGER)
 LANGUAGE plpgsql STABLE AS $$
 DECLARE
-    c_empresas CURSOR (ciu TEXT) FOR
+    c_empresas CURSOR (ciu TEXT, hoy DATE) FOR
         SELECT e.id AS id_emp, e.nombre AS nombre_emp
         FROM empresa e
-        WHERE lower(e.ciudad) = lower(ciu) AND fn_convenio_vigente(e.id)
-        ORDER BY e.nombre;
-    c_convocatorias CURSOR (em INTEGER) FOR
-        SELECT v.convocatoria_id AS id_conv
-        FROM vacante v
-        JOIN convocatoria c ON c.id = v.convocatoria_id
-        WHERE v.empresa_id = em
-          AND fn_estado_convocatoria(c.apertura, c.cierre) = 'abierta';
-    e        RECORD;
-    c        RECORD;
-    v_libres INTEGER;
+        WHERE lower(e.ciudad) = lower(btrim(ciu)) AND NOT e.es_interna
+          AND EXISTS (SELECT 1 FROM convenio c WHERE c.empresa_id = e.id AND c.fecha_fin >= hoy)
+        ORDER BY e.nombre, e.id;
+    c_convenios CURSOR (em INTEGER, hoy DATE) FOR
+        SELECT c.id AS id_conv, c.cupos
+        FROM convenio c
+        WHERE c.empresa_id = em AND c.fecha_fin >= hoy
+        ORDER BY c.id;
+    e            RECORD;
+    c            RECORD;
+    v_hoy        DATE := (now() AT TIME ZONE 'America/Guayaquil')::DATE;
+    v_libres     INTEGER;
+    v_sin_limite BOOLEAN;
 BEGIN
-    OPEN c_empresas(p_ciudad);
+    OPEN c_empresas(p_ciudad, v_hoy);
     LOOP
         FETCH c_empresas INTO e;
         EXIT WHEN NOT FOUND;
         nombre_empresa := e.nombre_emp;
-        convocatorias_con_cupo := 0;
-        vacantes_libres := 0;
+        convenios_con_cupo := 0;
+        cupos_libres := 0;
+        v_sin_limite := FALSE;
 
-        OPEN c_convocatorias(e.id_emp);
+        OPEN c_convenios(e.id_emp, v_hoy);
         LOOP
-            FETCH c_convocatorias INTO c;
+            FETCH c_convenios INTO c;
             EXIT WHEN NOT FOUND;
-            v_libres := fn_vacantes_disponibles(c.id_conv, e.id_emp);
-            IF v_libres > 0 THEN
-                convocatorias_con_cupo := convocatorias_con_cupo + 1;
-                vacantes_libres := vacantes_libres + v_libres;
+            IF coalesce(c.cupos, 0) = 0 THEN
+                v_sin_limite := TRUE;
+                convenios_con_cupo := convenios_con_cupo + 1;
+            ELSE
+                v_libres := c.cupos - fn_cupos_usados(c.id_conv, p_periodo_id);
+                IF v_libres > 0 THEN
+                    convenios_con_cupo := convenios_con_cupo + 1;
+                    cupos_libres := cupos_libres + v_libres;
+                END IF;
             END IF;
         END LOOP;
-        CLOSE c_convocatorias;
+        CLOSE c_convenios;
+
+        IF v_sin_limite THEN
+            cupos_libres := NULL;
+        END IF;
         RETURN NEXT;
     END LOOP;
     CLOSE c_empresas;
@@ -449,3 +481,33 @@ BEGIN
     RETURN v_borradas;
 END;
 $$;
+
+-- ---------------------------------------------------------------------
+-- PERMISOS: nada de esto se expone por la API pública de Supabase
+-- ---------------------------------------------------------------------
+DO $$
+DECLARE
+    v_rol    TEXT;
+    v_objeto TEXT;
+BEGIN
+    FOR v_rol IN
+        SELECT 'PUBLIC'
+        UNION ALL
+        SELECT quote_ident(rolname) FROM pg_roles WHERE rolname IN ('anon', 'authenticated')
+    LOOP
+        FOR v_objeto IN
+            SELECT p.oid::regprocedure::TEXT
+            FROM pg_proc p
+            WHERE p.pronamespace = current_schema()::regnamespace
+              AND p.proname IN ('cur_sugerir_asignaciones', 'cur_documentos_sin_revisar', 'cur_proponer_lugares',
+                                'cur_convenios_por_vencer', 'cur_resumen_periodo', 'cur_recordatorio_estudiantes',
+                                'cur_ranking_empresas_visitas', 'cur_revisar_solicitudes', 'cur_empresas_de_ciudad',
+                                'cur_depurar_sesiones')
+        LOOP
+            EXECUTE format('REVOKE ALL ON ROUTINE %s FROM %s', v_objeto, v_rol);
+        END LOOP;
+    END LOOP;
+END;
+$$;
+
+COMMIT;

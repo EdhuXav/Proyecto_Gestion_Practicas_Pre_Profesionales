@@ -4,8 +4,9 @@
 -- (core/views_tutoria.py): empresas, convenios, tutores laborales,
 -- asignación, documentos, memos y seguimiento.
 -- 5 vistas, 7 funciones y 11 procedimientos.
--- Requiere 10_estudiante.sql, 11_sesion_periodo.sql, 12_flujo.sql y
--- 13_comunes.sql. Es repetible: no borra tablas ni registros.
+-- Requiere 02_disparadores.sql (trg_practica_reubicar devuelve los documentos al
+-- reasignar), 10_estudiante.sql, 11_sesion_periodo.sql, 12_flujo.sql y 13_comunes.sql.
+-- Es repetible: no borra tablas ni registros.
 -- =====================================================================
 BEGIN;
 
@@ -304,7 +305,7 @@ BEGIN
 
     UPDATE practica
        SET empresa_id = p_empresa_id, convenio_id = v_convenio_id, tutor_laboral_id = p_tutor_id,
-           asignado_por = p_asignado_por, asignado_en = now(), fecha_inicio = p_inicio, fecha_fin = NULL,
+           asignado_por = p_asignado_por, asignado_en = clock_timestamp(), fecha_inicio = p_inicio, fecha_fin = NULL,
            horas_diarias = p_horas_diarias, dias_laborales = p_dias, hora_entrada = p_entrada,
            estado = 'asignado', memo_inicio_id = NULL, horas_reconocidas = 0, reanudacion = NULL
      WHERE id = p_practica_id;
@@ -313,16 +314,6 @@ BEGIN
     CALL sp_generar_plan(p_practica_id, p_inicio, v_practica.horas_totales::INTEGER, v_actividades, p_fecha_fin);
     IF (SELECT min(a.fecha) FROM actividad_plan a WHERE a.practica_id = p_practica_id) <> p_inicio THEN
         RAISE EXCEPTION 'La fecha de inicio cae en un feriado o en un día que no se trabaja.';
-    END IF;
-
-    -- Los anexos ya entregados tienen los datos anteriores.
-    IF (v_practica.empresa_id, v_practica.tutor_laboral_id, v_practica.fecha_inicio, v_practica.horas_diarias,
-        v_practica.dias_laborales, v_practica.hora_entrada)
-       IS DISTINCT FROM (p_empresa_id, p_tutor_id, p_inicio, p_horas_diarias::SMALLINT, p_dias::VARCHAR, p_entrada) THEN
-        UPDATE documento
-           SET estado = 'rechazado',
-               observacion = 'Cambiaron los datos de tu asignación: vuelve a generar y firmar el documento.'
-         WHERE practica_id = p_practica_id AND estado <> 'rechazado';
     END IF;
 END;
 $$;

@@ -122,7 +122,7 @@ AUTH_PASSWORD_VALIDATORS = [
 
 LANGUAGE_CODE = 'es'
 
-# Los triggers de la BD usan America/Guayaquil para validar fechas de convocatorias.
+# Los disparadores y cursores de la BD usan America/Guayaquil para comparar fechas.
 TIME_ZONE = 'America/Guayaquil'
 
 USE_I18N = True

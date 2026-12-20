@@ -1,10 +1,10 @@
 -- =====================================================================
 -- 01_funciones.sql
--- 10 funciones definidas por el usuario
--- Plataforma de asignación y evaluación de prácticas preprofesionales
--- Se ejecuta en PostgreSQL (editor SQL de Supabase) después de 00_datos_prueba.sql.
--- Orden de ejecución: 01, 02, 03, 04, 05 y luego 06_pruebas.sql.
+-- Validación de la cédula, usada por los disparadores, los cursores y los procedimientos.
+-- Las demás funciones del sistema están en los archivos 10 a 16, por módulo.
+-- Es repetible: no borra tablas ni registros.
 -- =====================================================================
+BEGIN;
 
 -- ---------------------------------------------------------------------
 -- F01 | Función: fn_validar_cedula
@@ -40,124 +40,28 @@ END;
 $$;
 
 -- ---------------------------------------------------------------------
--- F02 | Función: fn_estado_convocatoria
+-- PERMISOS: nada de esto se expone por la API pública de Supabase
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_estado_convocatoria(p_apertura TIMESTAMPTZ, p_cierre TIMESTAMPTZ)
-RETURNS TEXT
-LANGUAGE sql STABLE AS $$
-    SELECT CASE
-               WHEN now() < p_apertura THEN 'programada'
-               WHEN now() <= p_cierre  THEN 'abierta'
-               ELSE 'cerrada'
-           END;
+DO $$
+DECLARE
+    v_rol    TEXT;
+    v_objeto TEXT;
+BEGIN
+    FOR v_rol IN
+        SELECT 'PUBLIC'
+        UNION ALL
+        SELECT quote_ident(rolname) FROM pg_roles WHERE rolname IN ('anon', 'authenticated')
+    LOOP
+        FOR v_objeto IN
+            SELECT p.oid::regprocedure::TEXT
+            FROM pg_proc p
+            WHERE p.pronamespace = current_schema()::regnamespace
+              AND p.proname IN ('fn_validar_cedula')
+        LOOP
+            EXECUTE format('REVOKE ALL ON ROUTINE %s FROM %s', v_objeto, v_rol);
+        END LOOP;
+    END LOOP;
+END;
 $$;
 
--- ---------------------------------------------------------------------
--- F03 | Función: fn_convenio_vigente
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_convenio_vigente(p_empresa_id INTEGER, p_fecha DATE DEFAULT current_date)
-RETURNS BOOLEAN
-LANGUAGE sql STABLE AS $$
-    SELECT EXISTS (
-        SELECT 1
-        FROM convenio c
-        WHERE c.empresa_id = p_empresa_id
-          AND p_fecha BETWEEN c.fecha_inicio AND c.fecha_fin
-    );
-$$;
-
--- ---------------------------------------------------------------------
--- F04 | Función: fn_vacantes_ocupadas
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_vacantes_ocupadas(p_convocatoria_id INTEGER, p_empresa_id INTEGER)
-RETURNS INTEGER
-LANGUAGE sql STABLE AS $$
-    SELECT count(*)::INTEGER
-    FROM asignacion a
-    JOIN inscripcion i ON i.id = a.inscripcion_id
-    WHERE a.vigente
-      AND a.empresa_id = p_empresa_id
-      AND i.convocatoria_id = p_convocatoria_id;
-$$;
-
--- ---------------------------------------------------------------------
--- F05 | Función: fn_vacantes_disponibles
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_vacantes_disponibles(p_convocatoria_id INTEGER, p_empresa_id INTEGER)
-RETURNS INTEGER
-LANGUAGE sql STABLE AS $$
-    SELECT GREATEST(
-        COALESCE((SELECT v.cantidad
-                  FROM vacante v
-                  WHERE v.convocatoria_id = p_convocatoria_id
-                    AND v.empresa_id = p_empresa_id), 0)
-        - fn_vacantes_ocupadas(p_convocatoria_id, p_empresa_id), 0);
-$$;
-
--- ---------------------------------------------------------------------
--- F06 | Función: fn_cumple_minimo
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_cumple_minimo(p_estudiante_id INTEGER, p_aprobadas INTEGER)
-RETURNS BOOLEAN
-LANGUAGE sql STABLE AS $$
-    SELECT p_aprobadas >= c.min_asignaturas
-    FROM usuario u
-    JOIN carrera c ON c.id = u.carrera_id
-    WHERE u.id = p_estudiante_id;
-$$;
-
--- ---------------------------------------------------------------------
--- F07 | Función: fn_posicion_inscripcion
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_posicion_inscripcion(p_inscripcion_id INTEGER)
-RETURNS INTEGER
-LANGUAGE sql STABLE AS $$
-    SELECT count(*)::INTEGER
-    FROM inscripcion i
-    JOIN inscripcion r ON r.convocatoria_id = i.convocatoria_id
-                      AND r.empresa_id = i.empresa_id
-                      AND (r.fecha_hora, r.id) <= (i.fecha_hora, i.id)
-    WHERE i.id = p_inscripcion_id;
-$$;
-
--- ---------------------------------------------------------------------
--- F08 | Función: fn_empresas_con_vacantes
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_empresas_con_vacantes(p_convocatoria_id INTEGER)
-RETURNS TABLE (empresa_id INTEGER, nombre_empresa TEXT, ciudad_empresa TEXT, disponibles INTEGER)
-LANGUAGE sql STABLE AS $$
-    SELECT e.id, e.nombre::TEXT, e.ciudad::TEXT,
-           fn_vacantes_disponibles(v.convocatoria_id, e.id)
-    FROM vacante v
-    JOIN empresa e ON e.id = v.empresa_id
-    WHERE v.convocatoria_id = p_convocatoria_id
-      AND fn_convenio_vigente(e.id)
-      AND fn_vacantes_disponibles(v.convocatoria_id, e.id) > 0
-    ORDER BY e.ciudad, e.nombre;
-$$;
-
--- ---------------------------------------------------------------------
--- F09 | Función: fn_periodo_activo
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_periodo_activo()
-RETURNS INTEGER
-LANGUAGE sql STABLE AS $$
-    SELECT id FROM periodo WHERE estado = 'activo';
-$$;
-
--- ---------------------------------------------------------------------
--- F10 | Función: fn_promedio_evaluacion
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION fn_promedio_evaluacion(p_asignacion_id INTEGER)
-RETURNS NUMERIC
-LANGUAGE sql STABLE AS $$
-    SELECT round(avg(CASE valoracion
-                         WHEN 'muy bueno' THEN 5
-                         WHEN 'bueno'     THEN 4
-                         WHEN 'regular'   THEN 3
-                         WHEN 'malo'      THEN 2
-                         WHEN 'muy malo'  THEN 1
-                     END), 2)
-    FROM evaluacion
-    WHERE asignacion_id = p_asignacion_id;
-$$;
+COMMIT;

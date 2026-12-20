@@ -5,7 +5,6 @@
 -- Este script es repetible: elimina y vuelve a crear todas las tablas.
 -- =====================================================================
 
-DROP VIEW  IF EXISTS v_convocatoria CASCADE;
 DROP TABLE IF EXISTS bitacora CASCADE;
 DROP TABLE IF EXISTS solicitud_correccion CASCADE;
 DROP TABLE IF EXISTS evaluacion CASCADE;
@@ -139,67 +138,6 @@ CREATE TABLE convocatoria_carrera (
     PRIMARY KEY (convocatoria_id, carrera_id)
 );
 
--- La convocatoria debe quedar dentro de las fechas de su período y el
--- período no debe estar cerrado.
-CREATE OR REPLACE FUNCTION convocatoria_valida() RETURNS trigger AS $$
-DECLARE
-    p periodo%ROWTYPE;
-    zona CONSTANT TEXT := 'America/Guayaquil';
-BEGIN
-    SELECT * INTO p FROM periodo WHERE id = NEW.periodo_id;
-    IF p.estado = 'cerrado' THEN
-        RAISE EXCEPTION 'El período "%" está cerrado y no admite convocatorias.', p.nombre
-            USING ERRCODE = 'P0001';
-    END IF;
-    IF NEW.apertura < (p.fecha_inicio::timestamp AT TIME ZONE zona)
-       OR NEW.cierre >= ((p.fecha_fin + 1)::timestamp AT TIME ZONE zona) THEN
-        RAISE EXCEPTION 'Las fechas de la convocatoria deben estar dentro del período "%" (% a %).',
-            p.nombre, to_char(p.fecha_inicio, 'DD/MM/YYYY'), to_char(p.fecha_fin, 'DD/MM/YYYY')
-            USING ERRCODE = 'P0001';
-    END IF;
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER convocatoria_valida_trg
-    BEFORE INSERT OR UPDATE ON convocatoria
-    FOR EACH ROW EXECUTE FUNCTION convocatoria_valida();
-
--- Al modificar las fechas de un período no pueden quedar convocatorias fuera de él.
-CREATE OR REPLACE FUNCTION periodo_fechas_validas() RETURNS trigger AS $$
-DECLARE
-    zona CONSTANT TEXT := 'America/Guayaquil';
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM convocatoria c
-        WHERE c.periodo_id = NEW.id
-          AND (c.apertura < (NEW.fecha_inicio::timestamp AT TIME ZONE zona)
-               OR c.cierre >= ((NEW.fecha_fin + 1)::timestamp AT TIME ZONE zona))
-    ) THEN
-        RAISE EXCEPTION 'Existen convocatorias de este período fuera de las nuevas fechas.'
-            USING ERRCODE = 'P0001';
-    END IF;
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER periodo_fechas_validas_trg
-    BEFORE UPDATE OF fecha_inicio, fecha_fin ON periodo
-    FOR EACH ROW EXECUTE FUNCTION periodo_fechas_validas();
-
--- Estado de la convocatoria calculado con la hora del servidor.
-CREATE VIEW v_convocatoria AS
-SELECT c.*,
-       p.nombre AS periodo_nombre,
-       p.estado AS periodo_estado,
-       CASE
-           WHEN now() < c.apertura  THEN 'programada'
-           WHEN now() <= c.cierre   THEN 'abierta'
-           ELSE 'cerrada'
-       END AS estado
-FROM convocatoria c
-JOIN periodo p ON p.id = c.periodo_id;
-
 -- ---------------------------------------------------------------------
 -- M03. Empresas, convenios y vacantes
 -- ---------------------------------------------------------------------
@@ -247,19 +185,6 @@ CREATE TABLE inscripcion (
     CONSTRAINT inscripcion_uq UNIQUE (convocatoria_id, estudiante_id)
 );
 CREATE INDEX inscripcion_orden_idx ON inscripcion (convocatoria_id, empresa_id, fecha_hora);
-
-CREATE OR REPLACE FUNCTION inscripcion_fecha_fija() RETURNS trigger AS $$
-BEGIN
-    IF NEW.fecha_hora IS DISTINCT FROM OLD.fecha_hora THEN
-        RAISE EXCEPTION 'La fecha y hora de inscripción no pueden modificarse.' USING ERRCODE = 'P0001';
-    END IF;
-    RETURN NEW;
-END;
-$$ LANGUAGE plpgsql;
-
-CREATE TRIGGER inscripcion_fecha_fija_trg
-    BEFORE UPDATE ON inscripcion
-    FOR EACH ROW EXECUTE FUNCTION inscripcion_fecha_fija();
 
 CREATE TABLE record_academico (
     id               INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

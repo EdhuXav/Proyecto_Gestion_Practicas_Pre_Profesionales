@@ -1,9 +1,18 @@
 # SIGPP – proceso de prácticas laborales
 
 ## 1. Antes de usar (una sola vez)
-Ejecuta en el editor SQL de Supabase, después de `sql/07_modulos_faltantes.sql`, el archivo
-`sql/08_flujo_practicas_laborales.sql`. Es repetible y solo agrega: no borra tablas ni registros.
+Ejecuta en el editor SQL de Supabase, en este orden:
+
+1. Solo en una base nueva: `sql/schema.sql` (borra y vuelve a crear las tablas) y `sql/07_modulos_faltantes.sql`.
+2. `sql/08_flujo_practicas_laborales.sql`.
+3. Todos los archivos de `sql/programables/`, por su número: 01, 02, 03, 05, 10 a 16 y, al final, `17_limpieza.sql`,
+   que quita los programables del modelo anterior.
+
+Salvo `schema.sql`, son repetibles y no borran tablas ni registros.
 Las tablas del flujo anterior (convocatorias, vacantes, inscripciones…) quedan en la base sin usarse.
+
+Para la presentación, `sql/demo_cursores_disparadores.sql` muestra los 10 cursores y los 10 disparadores con datos
+de ejemplo que se deshacen al final.
 
 ## 2. Ejecutar
 ```

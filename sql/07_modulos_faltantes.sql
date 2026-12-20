@@ -3,7 +3,7 @@
 -- Tablas y ajustes necesarios para los módulos que antes eran solo interfaz:
 --   delegación, propuestas de asignación, notificaciones y desistimientos.
 -- Es repetible (se puede ejecutar más de una vez). Ejecutar en el editor SQL
--- de Supabase DESPUÉS de schema.sql y de los scripts de sql/programables.
+-- de Supabase DESPUÉS de schema.sql y ANTES de 08_flujo_practicas_laborales.sql.
 -- =====================================================================
 
 -- Rol nuevo: coordinador de área (opera las convocatorias que se le delegan).

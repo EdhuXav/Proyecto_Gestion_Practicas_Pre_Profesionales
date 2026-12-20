@@ -1,10 +1,12 @@
 -- =====================================================================
 -- 02_disparadores.sql
--- 10 disparadores y sus funciones asociadas
--- Plataforma de asignación y evaluación de prácticas preprofesionales
--- Se ejecuta en PostgreSQL (editor SQL de Supabase) después de 00_datos_prueba.sql.
--- Orden de ejecución: 01, 02, 03, 04, 05 y luego 06_pruebas.sql.
+-- 10 disparadores y sus funciones asociadas, sobre el modelo vigente
+-- (usuario, practica, resolucion, documento, visita y solicitud_correccion).
+-- Requiere las tablas de 08_flujo_practicas_laborales.sql y 01_funciones.sql; al funcionar usa
+-- fn_cupos_usados (12_flujo.sql).
+-- Es repetible: no borra tablas ni registros.
 -- =====================================================================
+BEGIN;
 
 -- ---------------------------------------------------------------------
 -- T01 | Disparador: trg_usuario_validar_cedula
@@ -46,214 +48,207 @@ CREATE TRIGGER trg_usuario_normalizar
     FOR EACH ROW EXECUTE FUNCTION tf_usuario_normalizar();
 
 -- ---------------------------------------------------------------------
--- T03 | Disparador: trg_inscripcion_validar
+-- T03 | Disparador: trg_practica_validar
+--       Solo se habilita en un período abierto, con el semestre mínimo de la
+--       carrera y enlazado a una cuenta de estudiante.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION tf_inscripcion_validar()
+CREATE OR REPLACE FUNCTION tf_practica_validar()
 RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 DECLARE
+    v_periodo periodo%ROWTYPE;
+    v_minimo  INTEGER;
     v_rol     TEXT;
-    v_carrera INTEGER;
-    v_conv    convocatoria%ROWTYPE;
-    v_estado  TEXT;
 BEGIN
-    SELECT rol, carrera_id INTO v_rol, v_carrera FROM usuario WHERE id = NEW.estudiante_id;
-    IF v_rol IS DISTINCT FROM 'estudiante' THEN
-        RAISE EXCEPTION 'Solo un estudiante puede inscribirse.';
+    SELECT * INTO v_periodo FROM periodo WHERE id = NEW.periodo_id;
+    IF v_periodo.estado = 'cerrado'
+       OR (v_periodo.estado <> 'activo' AND v_periodo.fecha_fin < (now() AT TIME ZONE 'America/Guayaquil')::DATE) THEN
+        RAISE EXCEPTION 'El período "%" ya terminó y no admite estudiantes nuevos.', v_periodo.nombre;
     END IF;
 
-    SELECT * INTO v_conv FROM convocatoria WHERE id = NEW.convocatoria_id;
-    v_estado := fn_estado_convocatoria(v_conv.apertura, v_conv.cierre);
-    IF v_estado <> 'abierta' THEN
-        RAISE EXCEPTION 'La convocatoria "%" no está abierta (estado: %).', v_conv.nombre, v_estado;
+    SELECT semestre_minimo INTO v_minimo FROM requisito_carrera WHERE carrera_id = NEW.carrera_id;
+    v_minimo := coalesce(v_minimo, 7);
+    IF NEW.semestre < v_minimo THEN
+        RAISE EXCEPTION '% % debe estar al menos en semestre %.', NEW.apellidos, NEW.nombres, v_minimo;
     END IF;
 
-    IF NOT EXISTS (SELECT 1 FROM convocatoria_carrera
-                   WHERE convocatoria_id = NEW.convocatoria_id AND carrera_id = v_carrera) THEN
-        RAISE EXCEPTION 'La carrera del estudiante no participa en la convocatoria "%".', v_conv.nombre;
-    END IF;
-
-    IF NOT fn_convenio_vigente(NEW.empresa_id) THEN
-        RAISE EXCEPTION 'La empresa seleccionada no tiene convenio vigente.';
-    END IF;
-
-    IF NOT EXISTS (SELECT 1 FROM vacante
-                   WHERE convocatoria_id = NEW.convocatoria_id
-                     AND empresa_id = NEW.empresa_id AND cantidad > 0) THEN
-        RAISE EXCEPTION 'La empresa seleccionada no ofrece vacantes en esta convocatoria.';
-    END IF;
-    RETURN NEW;
-END;
-$$;
-
-DROP TRIGGER IF EXISTS trg_inscripcion_validar ON inscripcion;
-CREATE TRIGGER trg_inscripcion_validar
-    BEFORE INSERT ON inscripcion
-    FOR EACH ROW EXECUTE FUNCTION tf_inscripcion_validar();
-
--- ---------------------------------------------------------------------
--- T04 | Disparador: trg_asignacion_hay_vacante
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION tf_asignacion_hay_vacante()
-RETURNS TRIGGER
-LANGUAGE plpgsql AS $$
-DECLARE
-    v_convocatoria INTEGER;
-BEGIN
-    IF NEW.vigente THEN
-        SELECT convocatoria_id INTO v_convocatoria FROM inscripcion WHERE id = NEW.inscripcion_id;
-        IF fn_vacantes_disponibles(v_convocatoria, NEW.empresa_id) <= 0 THEN
-            RAISE EXCEPTION 'La empresa % no tiene vacantes disponibles en esta convocatoria.', NEW.empresa_id;
+    IF NEW.estudiante_id IS NOT NULL THEN
+        SELECT rol INTO v_rol FROM usuario WHERE id = NEW.estudiante_id;
+        IF v_rol IS DISTINCT FROM 'estudiante' THEN
+            RAISE EXCEPTION 'El expediente solo puede enlazarse a una cuenta de estudiante.';
         END IF;
     END IF;
     RETURN NEW;
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_asignacion_hay_vacante ON asignacion;
-CREATE TRIGGER trg_asignacion_hay_vacante
-    BEFORE INSERT ON asignacion
-    FOR EACH ROW EXECUTE FUNCTION tf_asignacion_hay_vacante();
+DROP TRIGGER IF EXISTS trg_practica_validar ON practica;
+CREATE TRIGGER trg_practica_validar
+    BEFORE INSERT ON practica
+    FOR EACH ROW EXECUTE FUNCTION tf_practica_validar();
 
 -- ---------------------------------------------------------------------
--- T05 | Disparador: trg_asignacion_requiere_cumple
+-- T04 | Disparador: trg_practica_hay_cupo
+--       El convenio debe tener cupo en el período al asignarlo o al
+--       reactivar un expediente retirado.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION tf_asignacion_requiere_cumple()
+CREATE OR REPLACE FUNCTION tf_practica_hay_cupo()
 RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 DECLARE
-    v_cumple BOOLEAN;
+    v_cupos   INTEGER;
+    v_empresa TEXT;
 BEGIN
-    SELECT v.cumple INTO v_cumple
-    FROM verificacion v
-    WHERE v.inscripcion_id = NEW.inscripcion_id
-    ORDER BY v.verificado_en DESC, v.id DESC
-    LIMIT 1;
+    IF NEW.convenio_id IS NULL OR NEW.estado = 'retirado' THEN
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'UPDATE' AND OLD.estado <> 'retirado'
+       AND (NEW.convenio_id, NEW.periodo_id) IS NOT DISTINCT FROM (OLD.convenio_id, OLD.periodo_id) THEN
+        RETURN NEW;   -- ya ocupaba ese cupo
+    END IF;
 
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'La inscripción % no tiene verificación académica registrada.', NEW.inscripcion_id;
-    ELSIF NOT v_cumple THEN
-        RAISE EXCEPTION 'La inscripción % no cumple el mínimo de asignaturas aprobadas.', NEW.inscripcion_id;
+    -- Se bloquea el convenio para que dos asignaciones a la vez no ocupen el mismo cupo.
+    SELECT c.cupos, e.nombre INTO v_cupos, v_empresa
+    FROM convenio c JOIN empresa e ON e.id = c.empresa_id
+    WHERE c.id = NEW.convenio_id
+    FOR UPDATE OF c;
+    IF v_cupos > 0 AND fn_cupos_usados(NEW.convenio_id, NEW.periodo_id, NEW.id) >= v_cupos THEN
+        RAISE EXCEPTION 'El convenio de % ya tiene todos sus cupos ocupados en este período.', v_empresa;
     END IF;
     RETURN NEW;
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_asignacion_requiere_cumple ON asignacion;
-CREATE TRIGGER trg_asignacion_requiere_cumple
-    BEFORE INSERT ON asignacion
-    FOR EACH ROW EXECUTE FUNCTION tf_asignacion_requiere_cumple();
+DROP TRIGGER IF EXISTS trg_practica_hay_cupo ON practica;
+CREATE TRIGGER trg_practica_hay_cupo
+    BEFORE INSERT OR UPDATE OF convenio_id, periodo_id, estado ON practica
+    FOR EACH ROW EXECUTE FUNCTION tf_practica_hay_cupo();
 
 -- ---------------------------------------------------------------------
--- T06 | Disparador: trg_verificacion_calcular
+-- T05 | Disparador: trg_resolucion_requiere_memo
+--       La resolución solo se emite si el expediente la espera y tiene su
+--       memo. La ayudantía de cátedra no lleva memo.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION tf_verificacion_calcular()
+CREATE OR REPLACE FUNCTION tf_resolucion_requiere_memo()
 RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 DECLARE
-    v_minimo INTEGER;
+    v_practica practica%ROWTYPE;
 BEGIN
-    SELECT c.min_asignaturas INTO v_minimo
-    FROM inscripcion i
-    JOIN usuario u ON u.id = i.estudiante_id
-    JOIN carrera c ON c.id = u.carrera_id
-    WHERE i.id = NEW.inscripcion_id;
-
-    IF v_minimo IS NULL THEN
-        RAISE EXCEPTION 'No se encontró la carrera del estudiante de la inscripción %.', NEW.inscripcion_id;
+    SELECT * INTO v_practica FROM practica WHERE id = NEW.practica_id;
+    IF v_practica.estado IS DISTINCT FROM 'memo_' || NEW.tipo THEN
+        RAISE EXCEPTION 'El expediente no espera una resolución de % (estado: %).', NEW.tipo, v_practica.estado;
     END IF;
-    NEW.minimo_requerido := v_minimo;
-    NEW.cumple := NEW.asignaturas_aprobadas >= v_minimo;
-    RETURN NEW;
-END;
-$$;
-
-DROP TRIGGER IF EXISTS trg_verificacion_calcular ON verificacion;
-CREATE TRIGGER trg_verificacion_calcular
-    BEFORE INSERT ON verificacion
-    FOR EACH ROW EXECUTE FUNCTION tf_verificacion_calcular();
-
--- ---------------------------------------------------------------------
--- T07 | Disparador: trg_asignacion_reubicar
--- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION tf_asignacion_reubicar()
-RETURNS TRIGGER
-LANGUAGE plpgsql AS $$
-BEGIN
-    IF NEW.tipo = 'reubicacion' THEN
-        UPDATE asignacion
-           SET vigente = FALSE
-         WHERE inscripcion_id = NEW.inscripcion_id
-           AND vigente;
-        IF NOT FOUND THEN
-            RAISE EXCEPTION 'La inscripción % no tiene una asignación vigente que reubicar.', NEW.inscripcion_id;
-        END IF;
+    IF v_practica.modalidad <> 'ayudantia'
+       AND (CASE NEW.tipo WHEN 'inicio' THEN v_practica.memo_inicio_id ELSE v_practica.memo_fin_id END) IS NULL THEN
+        RAISE EXCEPTION 'El expediente no tiene memo de %.', NEW.tipo;
     END IF;
     RETURN NEW;
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_asignacion_reubicar ON asignacion;
-CREATE TRIGGER trg_asignacion_reubicar
-    BEFORE INSERT ON asignacion
-    FOR EACH ROW EXECUTE FUNCTION tf_asignacion_reubicar();
+DROP TRIGGER IF EXISTS trg_resolucion_requiere_memo ON resolucion;
+CREATE TRIGGER trg_resolucion_requiere_memo
+    BEFORE INSERT ON resolucion
+    FOR EACH ROW EXECUTE FUNCTION tf_resolucion_requiere_memo();
 
 -- ---------------------------------------------------------------------
--- T08 | Disparador: trg_evaluacion_validar
+-- T06 | Disparador: trg_documento_calcular
+--       El tamaño se calcula del archivo recibido (la tabla limita a 5 MB) y
+--       las horas solo se guardan en la ayudantía.
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION tf_evaluacion_validar()
+CREATE OR REPLACE FUNCTION tf_documento_calcular()
 RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
-DECLARE
-    v_vigente BOOLEAN;
 BEGIN
-    SELECT vigente INTO v_vigente FROM asignacion WHERE id = NEW.asignacion_id;
-    IF NOT FOUND THEN
-        RAISE EXCEPTION 'La asignación % no existe.', NEW.asignacion_id;
-    END IF;
-    IF NOT v_vigente THEN
-        RAISE EXCEPTION 'No se puede evaluar la asignación % porque ya no está vigente.', NEW.asignacion_id;
-    END IF;
-    IF NEW.fecha > current_date THEN
-        RAISE EXCEPTION 'La fecha de la evaluación no puede ser futura.';
+    NEW.tamano_bytes := octet_length(NEW.contenido);
+    IF NEW.tipo <> 'ayudantia' THEN
+        NEW.horas := NULL;
     END IF;
     RETURN NEW;
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_evaluacion_validar ON evaluacion;
-CREATE TRIGGER trg_evaluacion_validar
-    BEFORE INSERT ON evaluacion
-    FOR EACH ROW EXECUTE FUNCTION tf_evaluacion_validar();
+DROP TRIGGER IF EXISTS trg_documento_calcular ON documento;
+CREATE TRIGGER trg_documento_calcular
+    BEFORE INSERT ON documento
+    FOR EACH ROW EXECUTE FUNCTION tf_documento_calcular();
 
 -- ---------------------------------------------------------------------
--- T09 | Disparador: trg_asignacion_bitacora
+-- T07 | Disparador: trg_practica_reubicar
+--       Al reasignar con otro lugar, tutor, fecha u horario, los documentos
+--       entregados quedan con datos anteriores y se devuelven. Cambiar solo
+--       el tutor laboral no es una reasignación (asignado_en no cambia).
 -- ---------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION tf_asignacion_bitacora()
+CREATE OR REPLACE FUNCTION tf_practica_reubicar()
+RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE documento
+       SET estado = 'rechazado',
+           observacion = 'Cambiaron los datos de tu asignación: vuelve a generar y firmar el documento.'
+     WHERE practica_id = NEW.id AND estado <> 'rechazado';
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_practica_reubicar ON practica;
+CREATE TRIGGER trg_practica_reubicar
+    AFTER UPDATE OF asignado_en ON practica
+    FOR EACH ROW
+    WHEN (NEW.estado = 'asignado' AND NEW.asignado_en IS DISTINCT FROM OLD.asignado_en
+          AND (NEW.empresa_id, NEW.tutor_laboral_id, NEW.fecha_inicio, NEW.horas_diarias, NEW.dias_laborales, NEW.hora_entrada)
+              IS DISTINCT FROM
+              (OLD.empresa_id, OLD.tutor_laboral_id, OLD.fecha_inicio, OLD.horas_diarias, OLD.dias_laborales, OLD.hora_entrada))
+    EXECUTE FUNCTION tf_practica_reubicar();
+
+-- ---------------------------------------------------------------------
+-- T08 | Disparador: trg_visita_validar
+--       Solo se visita una práctica en curso, entre su inicio y hoy.
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION tf_visita_validar()
 RETURNS TRIGGER
 LANGUAGE plpgsql AS $$
 DECLARE
-    v_accion TEXT;
+    v_practica practica%ROWTYPE;
 BEGIN
-    IF TG_OP = 'INSERT' THEN
-        v_accion := CASE NEW.tipo WHEN 'reubicacion' THEN 'REUBICAR' ELSE 'ASIGNAR' END;
-    ELSIF OLD.vigente AND NOT NEW.vigente THEN
-        v_accion := 'ANULAR';
-    ELSE
-        v_accion := 'ACTUALIZAR';
+    SELECT * INTO v_practica FROM practica WHERE id = NEW.practica_id;
+    IF v_practica.estado IS NULL OR v_practica.estado NOT IN ('en_practica', 'cierre') THEN
+        RAISE EXCEPTION 'Solo se registran visitas de prácticas en curso (estado: %).', v_practica.estado;
     END IF;
+    IF NEW.fecha NOT BETWEEN v_practica.fecha_inicio AND (now() AT TIME ZONE 'America/Guayaquil')::DATE THEN
+        RAISE EXCEPTION 'La fecha de la visita debe estar entre el inicio de las prácticas y hoy.';
+    END IF;
+    RETURN NEW;
+END;
+$$;
 
+DROP TRIGGER IF EXISTS trg_visita_validar ON visita;
+CREATE TRIGGER trg_visita_validar
+    BEFORE INSERT ON visita
+    FOR EACH ROW EXECUTE FUNCTION tf_visita_validar();
+
+-- ---------------------------------------------------------------------
+-- T09 | Disparador: trg_practica_bitacora
+--       Deja en la auditoría cada cambio de estado, también los automáticos.
+-- ---------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION tf_practica_bitacora()
+RETURNS TRIGGER
+LANGUAGE plpgsql AS $$
+BEGIN
     INSERT INTO bitacora (usuario_id, accion, entidad, entidad_id, detalle)
-    VALUES (NEW.asignado_por, v_accion, 'asignacion', NEW.id,
-            format('Inscripcion %s - empresa %s - tipo %s', NEW.inscripcion_id, NEW.empresa_id, NEW.tipo));
+    VALUES (NULL, 'CAMBIAR ESTADO', 'practica', NEW.id,
+            format('%s %s: %s → %s', NEW.apellidos, NEW.nombres, OLD.estado, NEW.estado));
     RETURN NEW;
 END;
 $$;
 
-DROP TRIGGER IF EXISTS trg_asignacion_bitacora ON asignacion;
-CREATE TRIGGER trg_asignacion_bitacora
-    AFTER INSERT OR UPDATE ON asignacion
-    FOR EACH ROW EXECUTE FUNCTION tf_asignacion_bitacora();
+DROP TRIGGER IF EXISTS trg_practica_bitacora ON practica;
+CREATE TRIGGER trg_practica_bitacora
+    AFTER UPDATE OF estado ON practica
+    FOR EACH ROW
+    WHEN (NEW.estado IS DISTINCT FROM OLD.estado)
+    EXECUTE FUNCTION tf_practica_bitacora();
 
 -- ---------------------------------------------------------------------
 -- T10 | Disparador: trg_solicitud_resolver
@@ -295,3 +290,33 @@ DROP TRIGGER IF EXISTS trg_solicitud_resolver ON solicitud_correccion;
 CREATE TRIGGER trg_solicitud_resolver
     BEFORE UPDATE OF estado ON solicitud_correccion
     FOR EACH ROW EXECUTE FUNCTION tf_solicitud_resolver();
+
+-- ---------------------------------------------------------------------
+-- PERMISOS: nada de esto se expone por la API pública de Supabase
+-- ---------------------------------------------------------------------
+DO $$
+DECLARE
+    v_rol    TEXT;
+    v_objeto TEXT;
+BEGIN
+    FOR v_rol IN
+        SELECT 'PUBLIC'
+        UNION ALL
+        SELECT quote_ident(rolname) FROM pg_roles WHERE rolname IN ('anon', 'authenticated')
+    LOOP
+        FOR v_objeto IN
+            SELECT p.oid::regprocedure::TEXT
+            FROM pg_proc p
+            WHERE p.pronamespace = current_schema()::regnamespace
+              AND p.proname IN ('tf_usuario_validar_cedula', 'tf_usuario_normalizar', 'tf_practica_validar',
+                                'tf_practica_hay_cupo', 'tf_resolucion_requiere_memo', 'tf_documento_calcular',
+                                'tf_practica_reubicar', 'tf_visita_validar', 'tf_practica_bitacora',
+                                'tf_solicitud_resolver')
+        LOOP
+            EXECUTE format('REVOKE ALL ON ROUTINE %s FROM %s', v_objeto, v_rol);
+        END LOOP;
+    END LOOP;
+END;
+$$;
+
+COMMIT;
