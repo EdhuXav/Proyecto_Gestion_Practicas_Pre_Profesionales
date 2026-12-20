@@ -2,11 +2,12 @@ import secrets
 from datetime import timedelta
 from functools import wraps
 
-from django.db import ProgrammingError, connection
+from django.db import ProgrammingError
 from django.shortcuts import redirect, render
 from django.utils import timezone
 
-from .models import Sesion
+from .bd import a_modelo, fila, valor
+from .models import Usuario
 from .utils import COOKIE_PERIODO, es_solo_lectura, falta_esquema, periodo_seleccionado
 
 SESSION_COOKIE = 'paepp_session'
@@ -23,21 +24,10 @@ def _client_ip(request):
 def crear_sesion(request, usuario):
     """Crea una sesion en BD, registra en bitacora y devuelve el token."""
     token = secrets.token_hex(32)  # 64 chars
-    ahora = timezone.now()
-    expira = ahora + timedelta(days=SESSION_DAYS)
-    Sesion.objects.create(
-        token=token,
-        usuario=usuario,
-        creada_en=ahora,
-        expira_en=expira,
-    )
-    registrar_bitacora(
-        usuario_id=usuario.id,
-        accion='LOGIN',
-        entidad='sesion',
-        entidad_id=usuario.id,
-        detalle=f"Inicio de sesion ({usuario.rol}) desde {_client_ip(request) or 'ip-desconocida'}",
-    )
+    valor('CALL sp_crear_sesion(%s, %s, %s, %s)', [
+        token, usuario.id, timezone.now() + timedelta(days=SESSION_DAYS),
+        f"Inicio de sesion ({usuario.rol}) desde {_client_ip(request) or 'ip-desconocida'}",
+    ])
     return token
 
 
@@ -46,14 +36,8 @@ def obtener_usuario_actual(request):
     token = request.COOKIES.get(SESSION_COOKIE)
     if not token:
         return None
-    sesion = (
-        Sesion.objects.select_related('usuario', 'usuario__carrera')
-        .filter(token=token, expira_en__gt=timezone.now(), usuario__activo=True)
-        .first()
-    )
-    if not sesion:
-        return None
-    return sesion.usuario
+    f = fila('SELECT * FROM fn_usuario_sesion(%s)', [token])
+    return a_modelo(Usuario, f) if f else None
 
 
 def cerrar_sesion(request):
@@ -61,16 +45,8 @@ def cerrar_sesion(request):
     token = request.COOKIES.get(SESSION_COOKIE)
     if not token:
         return
-    sesion = Sesion.objects.select_related('usuario').filter(token=token).first()
-    if sesion:
-        registrar_bitacora(
-            usuario_id=sesion.usuario_id,
-            accion='LOGOUT',
-            entidad='sesion',
-            entidad_id=sesion.usuario_id,
-            detalle=f"Cierre de sesion desde {_client_ip(request) or 'ip-desconocida'}",
-        )
-        sesion.delete()
+    valor('CALL sp_cerrar_sesion(%s, %s)',
+          [token, f"Cierre de sesion desde {_client_ip(request) or 'ip-desconocida'}"])
 
 
 def establecer_cookie_sesion(response, token):
@@ -93,15 +69,8 @@ def limpiar_cookie_sesion(response):
 
 
 def registrar_bitacora(usuario_id, accion, entidad, entidad_id=None, detalle=None):
-    """Inserta un registro en bitacora. Usa SQL directo para no depender de managed."""
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            INSERT INTO bitacora (usuario_id, accion, entidad, entidad_id, detalle, fecha)
-            VALUES (%s, %s, %s, %s, %s, NOW())
-            """,
-            [usuario_id, accion, entidad, entidad_id, detalle],
-        )
+    """Inserta un registro en bitacora."""
+    valor('CALL sp_registrar_bitacora(%s, %s, %s, %s, %s)', [usuario_id, accion, entidad, entidad_id, detalle])
 
 
 def dashboard_url_for_role(rol):

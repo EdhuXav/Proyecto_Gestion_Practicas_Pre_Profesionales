@@ -1,40 +1,29 @@
-"""Módulos del Coordinador de Carrera: habilitados, resoluciones, formatos, solicitudes y notificaciones."""
+"""Módulos del Coordinador de Carrera: habilitados, resoluciones, formatos, solicitudes y notificaciones.
+
+No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables).
+Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base."""
 import csv
 import io
+import json
 
-from django.db import connection, transaction
-from django.db.models import Q
+from django.db import transaction
 from django.shortcuts import render
 from django.utils import timezone
 
 from .auth import registrar_bitacora, requiere_rol
-from .flujo import DOCUMENTOS, MAX_PDF, Aviso, avisar, practica_de, procesar, requisito, texto, visibles
-from .models import (
-    ActividadPlan, Carrera, Feriado, Formato, Notificacion, Practica, Resolucion, SolicitudCorreccion, Usuario,
+from .bd import a_modelo, fila, filas, valor
+from .flujo import (
+    DOCUMENTOS, MAX_PDF, Aviso, avisar, practica_de, practicas_visibles, procesar, requisito, texto,
 )
-from .utils import (
-    entero, es_solo_lectura, filtro_fechas_periodo, hoy, msg_bd, notificar, parse_fecha, periodo_seleccionado, reenviar,
-)
+from .models import Formato, Notificacion, Practica, RequisitoCarrera, Resolucion, SolicitudCorreccion
+from .utils import entero, es_solo_lectura, hoy, msg_bd, notificar, parse_fecha, periodo_seleccionado, reenviar
 
 COLUMNAS = ('cedula', 'apellidos', 'nombres', 'correo', 'semestre', 'condicion')
 
 
-def solicitudes_periodo(request):
-    """Solicitudes del período elegido; las pendientes se ven en todo período editable."""
+def _periodo_id(request):
     periodo = periodo_seleccionado(request)
-    filtro = filtro_fechas_periodo(request, periodo, 'creada_en')
-    if not es_solo_lectura(periodo):
-        filtro |= Q(estado='pendiente')
-    return SolicitudCorreccion.objects.filter(filtro)
-
-
-def notificaciones_periodo(request):
-    """Notificaciones del período elegido (las que no guardan período se ubican por su fecha)."""
-    periodo = periodo_seleccionado(request)
-    if not periodo:
-        return Notificacion.objects.all()
-    return Notificacion.objects.filter(
-        Q(periodo=periodo) | (Q(periodo__isnull=True) & filtro_fechas_periodo(request, periodo, 'creada_en')))
+    return periodo.id if periodo else None
 
 
 # ---------------------------------------------------------------------
@@ -44,22 +33,18 @@ def _sin_tildes(t):
     return (t or '').strip().lower().translate(str.maketrans('áéíóúü', 'aeiouu'))
 
 
-def _habilitar(request, carrera, req, periodo, filas):
-    """Crea los expedientes válidos. Devuelve (creados, errores)."""
-    cedulas = [f['cedula'] for f in filas]
-    with connection.cursor() as cur:
-        cur.execute("SELECT c FROM unnest(%s::text[]) AS c WHERE c !~ '^[0-9]{10}$' OR NOT fn_validar_cedula(c)", [cedulas])
-        invalidas = {r[0] for r in cur.fetchall()}
-    ya = set(Practica.objects.filter(periodo=periodo, cedula__in=cedulas).values_list('cedula', flat=True))
-    cumplidas = set(Practica.objects.filter(cedula__in=cedulas, estado='finalizado').values_list('cedula', flat=True))
-    cuentas = {u.cedula: u for u in Usuario.objects.filter(rol='estudiante', cedula__in=cedulas)}
+def _habilitar(request, carrera, req, periodo, estudiantes):
+    """Crea los expedientes válidos. Devuelve ([(id, nombre)], errores)."""
+    revision = {f.cedula: f for f in filas('SELECT * FROM fn_verificar_cedulas(%s, %s::TEXT[])',
+                                           [periodo.id, [f['cedula'] for f in estudiantes]])}
+    ya = {c for c, f in revision.items() if f.en_listado}
     nuevos, errores = [], []
-    for f in filas:
+    for f in estudiantes:
         quien, semestre, condicion = f'{f["apellidos"]} {f["nombres"]}'.strip() or f['cedula'], entero(f['semestre'], 0), None
         for c in ('aprobada', 'matriculado'):
             if _sin_tildes(f['condicion'])[:7] == c[:7]:
                 condicion = c
-        if f['cedula'] in invalidas:
+        if not revision[f['cedula']].valida:
             errores.append(f'{quien}: cédula no válida')
         elif not f['apellidos'] or not f['nombres']:
             errores.append(f'{f["cedula"]}: faltan apellidos o nombres')
@@ -71,22 +56,23 @@ def _habilitar(request, carrera, req, periodo, filas):
             errores.append(f'{quien}: no consta como aprobado ni matriculado en {req.asignatura}')
         elif f['cedula'] in ya:
             errores.append(f'{quien}: ya está en el listado')
-        elif f['cedula'] in cumplidas:
+        elif revision[f['cedula']].cumplida:
             errores.append(f'{quien}: ya cumplió sus prácticas en otro período')
         else:
             ya.add(f['cedula'])
-            nuevos.append(Practica(
-                periodo=periodo, carrera=carrera, cedula=f['cedula'], apellidos=f['apellidos'][:80].title(),
-                nombres=f['nombres'][:80].title(), correo=f['correo'][:120].lower() or None, semestre=semestre,
-                condicion=condicion, estudiante=cuentas.get(f['cedula']), horas_totales=req.horas_totales,
-                creado_por=request.usuario_actual))
-    Practica.objects.bulk_create(nuevos)
-    return nuevos, errores
+            nuevos.append({
+                'cedula': f['cedula'], 'apellidos': f['apellidos'][:80].title(), 'nombres': f['nombres'][:80].title(),
+                'correo': f['correo'][:120].lower() or None, 'semestre': semestre, 'condicion': condicion})
+    if not nuevos:
+        return [], errores
+    ids = valor('CALL sp_habilitar_practicas(%s, %s, %s, %s, %s, NULL)',
+                [periodo.id, carrera.id, request.usuario_actual.id, req.horas_totales, json.dumps(nuevos)])
+    return [(i, f'{n["apellidos"]} {n["nombres"]}'.strip()) for i, n in zip(ids, nuevos)], errores
 
 
 def _contexto_listado(request):
     periodo = periodo_seleccionado(request)
-    carrera = Carrera.objects.filter(pk=entero(request.POST.get('carrera_id'), 0)).first()
+    carrera = fila('SELECT * FROM v_carrera WHERE id = %s', [entero(request.POST.get('carrera_id'), 0)])
     if not periodo:
         raise Aviso('Crea primero un período académico.')
     if not carrera:
@@ -95,12 +81,13 @@ def _contexto_listado(request):
 
 
 def _agregar(request):
-    fila = {c: (request.POST.get(c) or '').strip() for c in COLUMNAS}
-    nuevos, errores = _habilitar(request, *_contexto_listado(request), [fila])
+    datos = {c: (request.POST.get(c) or '').strip() for c in COLUMNAS}
+    nuevos, errores = _habilitar(request, *_contexto_listado(request), [datos])
     if errores:
         raise Aviso(errores[0] + '.')
-    registrar_bitacora(request.usuario_actual.id, 'CREAR', 'practica', nuevos[0].id, f'Habilitado: {nuevos[0]}')
-    return f'{nuevos[0]} agregado al listado.'
+    practica_id, nombre = nuevos[0]
+    registrar_bitacora(request.usuario_actual.id, 'CREAR', 'practica', practica_id, f'Habilitado: {nombre}')
+    return f'{nombre} agregado al listado.'
 
 
 def _leer_csv(archivo):
@@ -117,24 +104,24 @@ def _leer_csv(archivo):
     except UnicodeDecodeError:
         contenido = datos.decode('cp1252', 'replace')
     primera = contenido.split('\n', 1)[0]
-    filas = [[c.strip() for c in f] for f in csv.reader(io.StringIO(contenido), delimiter=max(';,\t', key=primera.count))]
-    filas = [f for f in filas if any(f)]
-    if not filas:
+    lineas = [[c.strip() for c in f] for f in csv.reader(io.StringIO(contenido), delimiter=max(';,\t', key=primera.count))]
+    lineas = [f for f in lineas if any(f)]
+    if not lineas:
         raise Aviso('El archivo está vacío.')
     orden = list(COLUMNAS)
-    if not filas[0][0].replace(' ', '').isdigit():
-        cabecera = [_sin_tildes(c) for c in filas.pop(0)]
+    if not lineas[0][0].replace(' ', '').isdigit():
+        cabecera = [_sin_tildes(c) for c in lineas.pop(0)]
         orden = [next((c for c in COLUMNAS if h.startswith(c)), None) for h in cabecera]
         faltan = [c for c in COLUMNAS if c not in orden and c != 'correo']
         if faltan:
             raise Aviso(f'Al archivo le faltan estas columnas: {", ".join(faltan)}.')
     salida = []
-    for f in filas[:2000]:
-        fila = dict.fromkeys(COLUMNAS, '')
-        fila.update({c: v for c, v in zip(orden, f) if c})
-        if fila['cedula'].isdigit():
-            fila['cedula'] = fila['cedula'].zfill(10)  # Excel quita el cero inicial
-        salida.append(fila)
+    for f in lineas[:2000]:
+        datos = dict.fromkeys(COLUMNAS, '')
+        datos.update({c: v for c, v in zip(orden, f) if c})
+        if datos['cedula'].isdigit():
+            datos['cedula'] = datos['cedula'].zfill(10)  # Excel quita el cero inicial
+        salida.append(datos)
     return salida
 
 
@@ -151,24 +138,22 @@ def _importar(request):
 
 def _quitar(request):
     p = practica_de(request, request.POST.get('practica_id'), 'habilitado')
-    if p.documentos.exists() or p.resoluciones.exists():
-        raise Aviso('Este expediente ya tiene documentos: usa la opción de retirar.')
+    valor('CALL sp_quitar_practica(%s)', [p.id])
     registrar_bitacora(request.usuario_actual.id, 'ELIMINAR', 'practica', p.id, f'Quitado del listado: {p} ({p.cedula})')
-    nombre = str(p)
-    p.delete()
-    return f'{nombre} fue quitado del listado.'
+    return f'{p} fue quitado del listado.'
 
 
 def _enviar_listado(request):
     periodo = periodo_seleccionado(request)
-    nuevos = list(Practica.objects.filter(periodo=periodo, enviado_en__isnull=True).select_related('estudiante'))
+    nuevos = [a_modelo(Practica, f) for f in
+              filas('SELECT * FROM v_practica_completa WHERE periodo_id = %s AND enviado_en IS NULL ORDER BY id',
+                    [periodo.id if periodo else None])]
     if not nuevos:
         raise Aviso('No hay estudiantes nuevos por enviar.')
-    tutores = list(Usuario.objects.filter(rol='tutor_academico', activo=True)) or list(
-        Usuario.objects.filter(rol='coord_area', activo=True))
+    tutores = filas('SELECT * FROM fn_destinatarios_listado() ORDER BY id')
     if not tutores:
         raise Aviso('Aún no hay una cuenta de Tutor Académico. Pide al administrador que la cree.')
-    Practica.objects.filter(pk__in=[p.pk for p in nuevos]).update(enviado_en=timezone.now())
+    valor('CALL sp_enviar_listado(%s)', [[p.id for p in nuevos]])
     registrar_bitacora(request.usuario_actual.id, 'ENVIAR', 'practica', None, f'Listado enviado: {len(nuevos)} estudiante(s)')
     for t in tutores:
         avisar(t, 'Listado de habilitados', f'Estudiantes habilitados {periodo.nombre}',
@@ -183,10 +168,11 @@ def _enviar_listado(request):
 def listado(request):
     if request.method == 'POST':
         return procesar(request, {'agregar': _agregar, 'importar': _importar, 'quitar': _quitar, 'enviar': _enviar_listado})
-    lista = list(visibles(request).order_by('apellidos', 'nombres'))
-    carreras = list(Carrera.objects.order_by('nombre'))
+    lista = practicas_visibles(request)
+    requisitos = {r.carrera_id: r for r in filas('SELECT * FROM v_requisito_carrera')}
+    carreras = filas('SELECT * FROM v_carrera ORDER BY nombre, id')
     for c in carreras:
-        c.req = requisito(c.id)
+        c.req = requisitos.get(c.id) or RequisitoCarrera(carrera_id=c.id)
     return render(request, 'coordinacion/listado.html', {
         'practicas': lista, 'carreras': carreras, 'por_enviar': sum(1 for p in lista if not p.enviado_en)})
 
@@ -199,13 +185,11 @@ def _emitir(request):
     numero, fecha = texto(request, 'numero', 'Número de resolución', maximo=60), parse_fecha(request.POST.get('fecha'))
     if not fecha or fecha > hoy():
         raise Aviso('La fecha de la resolución es obligatoria y no puede ser futura.')
-    if Resolucion.objects.filter(numero__iexact=numero).exists():
+    if valor('SELECT count(*) FROM v_resolucion WHERE lower(numero) = lower(%s)', [numero]):
         raise Aviso('Ya existe una resolución con ese número.')
-    tipo = 'inicio' if p.estado == 'memo_inicio' else 'fin'
-    r = Resolucion.objects.create(practica=p, tipo=tipo, numero=numero, fecha=fecha, emitida_por=request.usuario_actual)
-    p.estado = 'en_practica' if tipo == 'inicio' else 'finalizado'
-    p.save(update_fields=['estado'])
-    registrar_bitacora(request.usuario_actual.id, 'EMITIR', 'resolucion', r.id, f'Resolución de {tipo} {numero}: {p}')
+    r = fila('CALL sp_emitir_resolucion(%s, %s, %s, %s, NULL, NULL, NULL)', [p.id, numero, fecha, request.usuario_actual.id])
+    tipo, p.estado = r.p_tipo, r.p_estado
+    registrar_bitacora(request.usuario_actual.id, 'EMITIR', 'resolucion', r.p_id, f'Resolución de {tipo} {numero}: {p}')
     if tipo == 'inicio':
         avisar(p.estudiante, 'Resolución de inicio', 'Tu resolución de inicio fue emitida',
                f'se emitió la resolución {numero}: estás autorizado a realizar tus prácticas en {p.lugar}.', p.periodo_id)
@@ -221,10 +205,13 @@ def _emitir(request):
 def resoluciones(request):
     if request.method == 'POST':
         return procesar(request, {'emitir': _emitir})
+    emitidas = [
+        Resolucion(id=f.resolucion_id, tipo=f.tipo, numero=f.numero, fecha=f.fecha, practica=a_modelo(Practica, f))
+        for f in filas('SELECT v.*, r.id AS resolucion_id, r.tipo, r.numero, r.fecha FROM fn_practicas_visibles(%s, %s) f '
+                       'JOIN v_practica_completa v ON v.id = f.id JOIN v_resolucion r ON r.practica_id = v.id '
+                       'ORDER BY r.fecha DESC, r.id DESC', [request.usuario_actual.id, _periodo_id(request)])]
     return render(request, 'coordinacion/resoluciones.html', {
-        'pendientes': visibles(request).filter(estado__in=('memo_inicio', 'memo_fin')).order_by('apellidos', 'nombres'),
-        'emitidas': Resolucion.objects.filter(practica__in=visibles(request))
-        .select_related('practica__empresa', 'practica__memo_inicio', 'practica__memo_fin').order_by('-fecha', '-id'), 'hoy': hoy()})
+        'pendientes': practicas_visibles(request, 'memo_inicio', 'memo_fin'), 'emitidas': emitidas, 'hoy': hoy()})
 
 
 # ---------------------------------------------------------------------
@@ -240,17 +227,15 @@ def _subir_formato(request):
     firma = {'pdf': b'%PDF', 'docx': b'PK', 'doc': b'\xd0\xcf'}.get(extension)
     if not firma or not datos.startswith(firma):
         raise Aviso('El formato debe ser un archivo PDF o Word.')
-    Formato.objects.update_or_create(tipo=tipo, defaults={
-        'nombre_archivo': archivo.name[-200:], 'contenido': datos, 'actualizado_por': request.usuario_actual,
-        'actualizado_en': timezone.now()})
+    valor('CALL sp_guardar_formato(%s, %s, %s, %s)', [tipo, archivo.name[-200:], datos, request.usuario_actual.id])
     registrar_bitacora(request.usuario_actual.id, 'ACTUALIZAR', 'formato', None, DOCUMENTOS[tipo])
     return f'Formato actualizado: {DOCUMENTOS[tipo]}.'
 
 
 def _quitar_formato(request):
-    if not Formato.objects.filter(tipo=request.POST.get('tipo')).delete()[0]:
-        raise Aviso('Ese formato no está cargado.')
-    registrar_bitacora(request.usuario_actual.id, 'ELIMINAR', 'formato', None, DOCUMENTOS.get(request.POST['tipo']))
+    tipo = request.POST.get('tipo')
+    valor('CALL sp_quitar_formato(%s)', [tipo])
+    registrar_bitacora(request.usuario_actual.id, 'ELIMINAR', 'formato', None, DOCUMENTOS.get(tipo))
     return 'Formato quitado.'
 
 
@@ -258,16 +243,15 @@ def _agregar_feriado(request):
     fecha = parse_fecha(request.POST.get('fecha'))
     if not fecha:
         raise Aviso('La fecha del feriado es obligatoria.')
-    f, _ = Feriado.objects.update_or_create(fecha=fecha, defaults={'nombre': texto(request, 'nombre', 'Nombre', 3, 80)})
-    registrar_bitacora(request.usuario_actual.id, 'CREAR', 'feriado', None, f'{fecha}: {f.nombre}')
-    afectados = ActividadPlan.objects.filter(fecha=fecha, practica__estado='asignado').count()
-    return f'Feriado {f.nombre} guardado.' + (
+    nombre = texto(request, 'nombre', 'Nombre', 3, 80)
+    afectados = valor('CALL sp_guardar_feriado(%s, %s, NULL)', [fecha, nombre])
+    registrar_bitacora(request.usuario_actual.id, 'CREAR', 'feriado', None, f'{fecha}: {nombre}')
+    return f'Feriado {nombre} guardado.' + (
         f' {afectados} planificación(es) tienen ese día y deben recalcularse.' if afectados else '')
 
 
 def _quitar_feriado(request):
-    if not Feriado.objects.filter(fecha=parse_fecha(request.POST.get('fecha'))).delete()[0]:
-        raise Aviso('El feriado seleccionado no existe.')
+    valor('CALL sp_quitar_feriado(%s)', [parse_fecha(request.POST.get('fecha'))])
     registrar_bitacora(request.usuario_actual.id, 'ELIMINAR', 'feriado', None, request.POST['fecha'])
     return 'Feriado quitado.'
 
@@ -277,20 +261,26 @@ def formatos(request):
     if request.method == 'POST':
         return procesar(request, {'subir': _subir_formato, 'quitar': _quitar_formato,
                                   'feriado': _agregar_feriado, 'quitar_feriado': _quitar_feriado})
-    cargados = {f.tipo: f for f in Formato.objects.defer('contenido').select_related('actualizado_por')}
+    cargados = {f.tipo: a_modelo(Formato, f) for f in filas('SELECT * FROM v_formato_cargado')}
     return render(request, 'coordinacion/formatos.html', {
-        'formatos': [(t, n, cargados.get(t)) for t, n in DOCUMENTOS.items()], 'feriados': Feriado.objects.order_by('fecha')})
+        'formatos': [(t, n, cargados.get(t)) for t, n in DOCUMENTOS.items()],
+        'feriados': filas('SELECT * FROM v_feriado ORDER BY fecha')})
 
 
 # ---------------------------------------------------------------------
 # Solicitudes de corrección
 # ---------------------------------------------------------------------
+def _solicitud(pk):
+    f = fila('SELECT * FROM v_solicitud_correccion WHERE id = %s', [pk])
+    return a_modelo(SolicitudCorreccion, f) if f else None
+
+
 @requiere_rol('coordinador')
 def coordinacion_solicitudes(request):
     error = success = None
     if request.method == 'POST':
         action = (request.POST.get('action') or '').strip()
-        sol = SolicitudCorreccion.objects.select_related('estudiante').filter(pk=entero(request.POST.get('solicitud_id'), 0)).first()
+        sol = _solicitud(entero(request.POST.get('solicitud_id'), 0))
         motivo = (request.POST.get('motivo') or '').strip()
         if not sol:
             error = 'La solicitud seleccionada no existe.'
@@ -301,13 +291,12 @@ def coordinacion_solicitudes(request):
         else:
             try:
                 with transaction.atomic():
-                    sol.estado = 'aprobada' if action == 'aprobar' else 'rechazada'
-                    sol.resuelta_por = request.usuario_actual
-                    sol.motivo_rechazo = motivo if action == 'rechazar' else None
-                    sol.save(update_fields=['estado', 'resuelta_por', 'motivo_rechazo'])
+                    valor('CALL sp_resolver_solicitud(%s, %s, %s, %s)', [
+                        sol.id, 'aprobada' if action == 'aprobar' else 'rechazada', request.usuario_actual.id,
+                        motivo if action == 'rechazar' else None])
                     registrar_bitacora(request.usuario_actual.id, 'APROBAR' if action == 'aprobar' else 'RECHAZAR',
                                        'solicitud_correccion', sol.id, f'Corrección de {sol.campo} de {sol.estudiante}')
-                est = Usuario.objects.get(pk=sol.estudiante_id)
+                est = _solicitud(sol.id).estudiante  # con el dato ya corregido
                 notificar(est, 'Resultado de solicitud de corrección', 'Resultado de tu solicitud de corrección',
                           f'Hola {est.nombres}, tu solicitud de corrección de "{sol.campo}" fue '
                           f'{"aprobada" if action == "aprobar" else "rechazada. Motivo: " + motivo}.')
@@ -316,14 +305,17 @@ def coordinacion_solicitudes(request):
             except Exception as exc:
                 error = msg_bd(exc, 'No se pudo resolver la solicitud.')
 
-    filtro = request.GET.get('estado') or ('todas' if es_solo_lectura(periodo_seleccionado(request)) else 'pendiente')
+    solo_lectura = es_solo_lectura(periodo_seleccionado(request))
+    filtro = request.GET.get('estado') or ('todas' if solo_lectura else 'pendiente')
     if filtro not in ('pendiente', 'aprobada', 'rechazada', 'todas'):
         filtro = 'pendiente'
-    todas = list(solicitudes_periodo(request).select_related('estudiante__carrera', 'resuelta_por').order_by('-creada_en', '-id'))
-    nombres_carrera = {c.id: c.nombre for c in Carrera.objects.all()}
-    for s in todas:
+    todas = []
+    for f in filas('SELECT v.* FROM fn_solicitudes_periodo(%s, %s) f JOIN v_solicitud_correccion v ON v.id = f.id '
+                   'ORDER BY v.creada_en DESC, v.id DESC', [_periodo_id(request), solo_lectura]):
+        s = a_modelo(SolicitudCorreccion, f)
         s.dato = {'cedula': 'Cédula', 'nombres': 'Nombres', 'apellidos': 'Apellidos', 'carrera': 'Carrera'}.get(s.campo, s.campo)
-        s.nuevo_txt = nombres_carrera.get(entero(s.valor_nuevo), s.valor_nuevo) if s.campo == 'carrera' else s.valor_nuevo
+        s.nuevo_txt = f.valor_nuevo_texto
+        todas.append(s)
     pendientes = sum(1 for s in todas if s.estado == 'pendiente')
     lista = [s for s in todas if filtro == 'todas' or s.estado == filtro]
     return render(request, 'coordinacion/solicitudes.html', {
@@ -337,8 +329,10 @@ def coordinacion_solicitudes(request):
 @requiere_rol('coordinador')
 def coordinacion_notificaciones(request):
     error = success = None
+    periodo_id = _periodo_id(request)
     if request.method == 'POST' and (request.POST.get('action') or '') == 'reenviar':
-        n = notificaciones_periodo(request).filter(pk=entero(request.POST.get('notificacion_id'), 0)).first()
+        n = fila('SELECT v.* FROM fn_notificaciones_periodo(%s) f JOIN v_notificacion v ON v.id = f.id WHERE v.id = %s',
+                 [periodo_id, entero(request.POST.get('notificacion_id'), 0)])
         if not n:
             error = 'La notificación seleccionada no existe.'
         else:
@@ -347,7 +341,9 @@ def coordinacion_notificaciones(request):
                 success = f'Correo reenviado a {n.correo}.'
             else:
                 error = f'El reenvío falló: {n.error}'
-    notifs = list(notificaciones_periodo(request).select_related('usuario', 'periodo').order_by('-creada_en', '-id')[:300])
+    notifs = [a_modelo(Notificacion, f) for f in
+              filas('SELECT v.* FROM fn_notificaciones_periodo(%s) f JOIN v_notificacion v ON v.id = f.id '
+                    'ORDER BY v.creada_en DESC, v.id DESC LIMIT 300', [periodo_id])]
     for n in notifs:
         n.local = timezone.localtime(n.creada_en)
     eventos = sorted({n.evento for n in notifs})

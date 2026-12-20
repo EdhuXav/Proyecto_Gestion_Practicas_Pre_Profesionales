@@ -168,7 +168,7 @@ class Notificacion(models.Model):
 
 
 # ---------------------------------------------------------------------
-# Flujo de prácticas laborales (sql/08_flujo_practicas_laborales.sql)
+# Flujo de prácticas laborales (sql/schema.sql)
 # ---------------------------------------------------------------------
 class RequisitoCarrera(models.Model):
     carrera = models.OneToOneField(Carrera, models.CASCADE, primary_key=True, related_name='requisito')

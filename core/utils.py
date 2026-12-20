@@ -1,12 +1,12 @@
 """Funciones de apoyo compartidas por las vistas (mensajes de BD, período elegido, correos)."""
-from datetime import datetime, time
+from datetime import datetime
 
 from django.conf import settings
 from django.core.mail import send_mail
-from django.db.models import Q
 from django.utils import timezone
 
-from .models import Notificacion, Periodo
+from .bd import a_modelo, filas, valor
+from .models import Periodo
 
 
 def msg_bd(exc, defecto='No se pudo completar la operación.'):
@@ -24,8 +24,8 @@ def msg_bd(exc, defecto='No se pudo completar la operación.'):
 
 
 def falta_esquema(exc):
-    """True si faltan tablas o columnas: aún no se ejecutó sql/08_flujo_practicas_laborales.sql."""
-    return getattr(exc.__cause__, 'sqlstate', None) in ('42P01', '42703')
+    """True si faltan tablas, columnas o programables: aún no se ejecutaron los archivos de sql/."""
+    return getattr(exc.__cause__, 'pgcode', None) in ('42P01', '42703', '42883')
 
 
 # ---------------------------------------------------------------------
@@ -44,7 +44,8 @@ def es_solo_lectura(periodo):
 def periodos_todos(request):
     """Todos los períodos, del más reciente al más antiguo (una sola consulta por petición)."""
     if not hasattr(request, '_periodos'):
-        request._periodos = list(Periodo.objects.order_by('-fecha_inicio', '-id'))
+        request._periodos = [a_modelo(Periodo, f) for f in
+                             filas('SELECT * FROM v_periodo ORDER BY fecha_inicio DESC, id DESC')]
     return request._periodos
 
 
@@ -69,25 +70,6 @@ def periodo_seleccionado(request):
             if p.id == elegido:
                 return p
     return periodo_activo(request)
-
-
-def filtro_fechas_periodo(request, periodo, campo):
-    """Filtro para registros sin período propio: pertenecen al período que empezó antes de su
-    fecha, hasta que empieza el siguiente. El período activo llega siempre hasta hoy."""
-    if not periodo:
-        return Q()
-    orden = sorted(periodos_todos(request), key=lambda p: (p.fecha_inicio, p.id))
-    i = next(n for n, p in enumerate(orden) if p.id == periodo.id)
-    filtro = Q()
-    if i > 0:
-        filtro &= Q(**{f'{campo}__gte': _inicio_dia(periodo.fecha_inicio)})
-    if i < len(orden) - 1 and periodo.estado != 'activo':
-        filtro &= Q(**{f'{campo}__lt': _inicio_dia(orden[i + 1].fecha_inicio)})
-    return filtro
-
-
-def _inicio_dia(fecha):
-    return timezone.make_aware(datetime.combine(fecha, time.min))
 
 
 def entero(valor, defecto=None):
@@ -130,10 +112,8 @@ def notificar(usuario, evento, asunto, cuerpo, periodo_id=None):
         _enviar(usuario.correo, asunto, cuerpo)
     except Exception as exc:  # fallo SMTP u otro
         estado, error = 'fallido', str(exc)[:300] or 'Error al enviar el correo'
-    return Notificacion.objects.create(
-        usuario=usuario, correo=usuario.correo, evento=evento[:120], asunto=asunto[:200],
-        cuerpo=cuerpo, estado=estado, error=error, periodo_id=periodo_id,
-    )
+    valor('CALL sp_registrar_notificacion(%s, %s, %s, %s, %s, %s, %s, %s)',
+          [usuario.id, usuario.correo, evento, asunto, cuerpo, estado, error, periodo_id])
 
 
 def reenviar(notif):
@@ -143,6 +123,5 @@ def reenviar(notif):
         notif.estado, notif.error = 'enviado', None
     except Exception as exc:
         notif.estado, notif.error = 'fallido', str(exc)[:300] or 'Error al enviar el correo'
-    notif.reintentos += 1
-    notif.save(update_fields=['estado', 'error', 'reintentos'])
+    notif.reintentos = valor('CALL sp_reenviar_notificacion(%s, %s, %s, NULL)', [notif.id, notif.estado, notif.error])
     return notif

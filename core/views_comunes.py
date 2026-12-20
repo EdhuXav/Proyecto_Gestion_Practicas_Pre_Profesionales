@@ -1,29 +1,44 @@
-"""Páginas compartidas por los roles: inicio, expediente, matriz, imprevistos y descargas."""
+"""Páginas compartidas por los roles: inicio, expediente, matriz, imprevistos y descargas.
+
+No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables).
+Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base."""
 import csv
 import mimetypes
 
-from django.db.models import Count
 from django.http import Http404, HttpResponse
 from django.shortcuts import render
 from django.urls import reverse
-from django.utils import timezone
 
 from .auth import registrar_bitacora, requiere_rol
+from .bd import a_modelo, fila, filas, valor
 from .flujo import (
-    DOCS_INICIO, TUTORIA, Aviso, avanzar, avisar, documentos_actuales, documentos_pendientes, generar_plan,
-    horas_a_la_fecha, lista_documentos, nombre_documento, pasos, practica_de, practica_estudiante, procesar,
-    rechazar_documento, resumen_plan, retirar, texto, visibles,
+    DOCS_INICIO, TUTORIA, Aviso, avanzar, avisar, documentos_actuales, horas_a_la_fecha, lista_documentos,
+    nombre_documento, pasos, practica_de, practica_estudiante, procesar, rechazar_documento, resumen_plan, retirar, texto,
 )
-from .models import Carrera, Documento, Formato, Imprevisto, Memo, Practica, Resolucion, Usuario
+from .models import Imprevisto, Memo, Practica, Resolucion, Visita
 from .pdf import anexo, memo_pdf, resolucion_pdf
 from .utils import entero, es_solo_lectura, hoy, parse_fecha, periodo_seleccionado
-from .views_coordinacion import notificaciones_periodo, solicitudes_periodo
-from .views_estudiante import CAMPOS_CORRECCION, crear_solicitud
-from .views_tutoria import ACCIONES_PRACTICA, convenios_periodo, en_curso, estado_convenio
+from .views_estudiante import CAMPOS_CORRECCION, MAX_ENTERO, crear_solicitud
+from .views_tutoria import ACCIONES_PRACTICA, POR_VENCER_DIAS
 
 ROLES_PROCESO = ('estudiante', 'tutor_laboral', 'coordinador', *TUTORIA)
 ORDEN_IMPREVISTO = {'reportado': 'Espera al tutor laboral', 'confirmado': 'Espera a la tutora de prácticas',
                     'elevado': 'Espera a coordinación', 'resuelto': 'Resuelto'}
+
+
+def _claves(request):
+    """[usuario, período elegido]: los parámetros con que la base decide qué puede ver."""
+    periodo = periodo_seleccionado(request)
+    return [request.usuario_actual.id, periodo.id if periodo else None]
+
+
+def _visible_o_404(request, pk):
+    """Expediente de cualquier período, si el usuario puede verlo."""
+    f = fila('SELECT v.* FROM fn_practicas_visibles(%s, NULL, TRUE) f JOIN v_practica_completa v ON v.id = f.id '
+             'WHERE v.id = %s', [request.usuario_actual.id, pk])
+    if not f:
+        raise Http404
+    return a_modelo(Practica, f)
 
 
 # ---------------------------------------------------------------------
@@ -51,7 +66,7 @@ def _siguiente_paso(p):
 
 def _inicio_estudiante(request):
     p = practica_estudiante(request)
-    ctx = {'practica': p, 'carreras': Carrera.objects.order_by('nombre'), 'campos': CAMPOS_CORRECCION}
+    ctx = {'practica': p, 'carreras': filas('SELECT id, nombre FROM v_carrera ORDER BY nombre'), 'campos': CAMPOS_CORRECCION}
     if not p:
         return ctx
     docs = lista_documentos(p)
@@ -70,41 +85,38 @@ def _inicio_estudiante(request):
 
 
 def _inicio_personal(request):
-    rol, qs = request.usuario_actual.rol, visibles(request)
-    cuenta = dict(qs.order_by().values_list('estado').annotate(Count('id')))
+    rol, claves = request.usuario_actual.rol, _claves(request)
+    cuenta = {f.estado: f.total for f in filas('SELECT * FROM fn_estados_practicas(%s, %s)', claves)}
+    hay = fila('SELECT * FROM fn_pendientes_inicio(%s, %s, %s, %s)', [*claves, hoy(), POR_VENCER_DIAS])
     nombres, n = dict(Practica.ESTADOS), lambda *estados: sum(cuenta.get(e, 0) for e in estados)
     total, retirados = sum(cuenta.values()), n('retirado')
-    imprevistos = Imprevisto.objects.filter(practica__in=qs)
     kpis = [('Estudiantes', total - retirados, f'{retirados} retirado(s)', ''),
             ('En trámite de inicio', n('habilitado', 'preferencia', 'asignado', 'docs_inicio', 'memo_inicio'), 'Antes de la resolución', 'warn'),
             ('En prácticas', n('en_practica'), '', ''),
             ('Finalizados', n('finalizado'), 'Con resolución de fin', 'ok')]
     if rol == 'coordinador':
         pend = [
-            ('Listado de habilitados', 'estudiantes sin enviar a la tutora', qs.filter(enviado_en__isnull=True).count(), 'listado'),
+            ('Listado de habilitados', 'estudiantes sin enviar a la tutora', hay.sin_enviar, 'listado'),
             ('Resoluciones de inicio', 'estudiantes con memo de inicio', n('memo_inicio'), 'resoluciones'),
             ('Resoluciones de fin', 'estudiantes con memo o ayudantía aprobada', n('memo_fin'), 'resoluciones'),
-            ('Imprevistos', 'casos elevados por la tutora', imprevistos.filter(estado='elevado').count(), 'imprevistos'),
-            ('Solicitudes de corrección', 'pedidos sin responder', solicitudes_periodo(request).filter(estado='pendiente').count(),
-             'coordinacion_solicitudes'),
-            ('Notificaciones', 'correos que no se enviaron', notificaciones_periodo(request).filter(estado='fallido').count(),
-             'coordinacion_notificaciones')]
+            ('Imprevistos', 'casos elevados por la tutora', hay.imprevistos, 'imprevistos'),
+            ('Solicitudes de corrección', 'pedidos sin responder', hay.solicitudes, 'coordinacion_solicitudes'),
+            ('Notificaciones', 'correos que no se enviaron', hay.notificaciones, 'coordinacion_notificaciones')]
     elif rol == 'tutor_laboral':
         kpis[0] = ('Practicantes', total, 'A tu cargo en este período', '')
-        pend = [('Informes por aprobar', 'documentos técnicos e informes finales', documentos_pendientes(request).count(), 'documentos'),
-                ('Imprevistos', 'reportes por confirmar', imprevistos.filter(estado='reportado').count(), 'imprevistos')]
+        pend = [('Informes por aprobar', 'documentos técnicos e informes finales', hay.documentos, 'documentos'),
+                ('Imprevistos', 'reportes por confirmar', hay.imprevistos, 'imprevistos')]
     else:
-        curso = en_curso(request)
         pend = [
             ('Asignar lugar', 'estudiantes que esperan asignación', n('preferencia'), 'estudiantes'),
             ('Contactar estudiantes', 'aún no eligen lugar', n('habilitado'), 'estudiantes'),
-            ('Documentos', 'archivos por revisar', documentos_pendientes(request).count(), 'documentos'),
+            ('Documentos', 'archivos por revisar', hay.documentos, 'documentos'),
             ('Memo de inicio', 'estudiantes con documentos aprobados', n('docs_inicio'), 'memos'),
             ('Memo de culminación', 'estudiantes que terminaron', n('cierre'), 'memos'),
-            ('Informes mensuales', 'estudiantes atrasados', sum(1 for p in curso if p.atrasados and p.estado == 'en_practica'), 'seguimiento'),
-            ('Visitas', 'estudiantes sin visita en el último mes', sum(1 for p in curso if p.sin_visita), 'seguimiento'),
-            ('Imprevistos', 'casos por elevar a coordinación', imprevistos.filter(estado__in=('reportado', 'confirmado')).count(), 'imprevistos'),
-            ('Convenios', 'convenios por vencer', sum(1 for c in convenios_periodo(request) if estado_convenio(c) == 'porvencer'), 'convenios')]
+            ('Informes mensuales', 'estudiantes atrasados', hay.atrasados, 'seguimiento'),
+            ('Visitas', 'estudiantes sin visita en el último mes', hay.sin_visita, 'seguimiento'),
+            ('Imprevistos', 'casos por elevar a coordinación', hay.imprevistos, 'imprevistos'),
+            ('Convenios', 'convenios por vencer', hay.convenios, 'convenios')]
     return {'kpis': kpis, 'pendientes': [(a, b, c, reverse(d)) for a, b, c, d in pend if c],
             'barras': [{'label': nombres[e], 'value': cuenta.get(e, 0), 'max': total or 1,
                         'color': '#b94a48' if e == 'retirado' else '#1a7504'} for e, _ in Practica.ESTADOS if cuenta.get(e)]}
@@ -130,8 +142,7 @@ def _devolver(request):
     if not d or d.estado != 'aprobado' or (p.estado == 'memo_fin' and d.tipo in DOCS_INICIO):
         raise Aviso('El documento seleccionado no se puede devolver.')
     rechazar_documento(p, d, texto(request, 'observacion', 'Qué debe corregir', 5), request.usuario_actual)
-    p.estado = 'asignado' if p.estado == 'memo_inicio' else ('ayudantia' if p.modalidad == 'ayudantia' else 'en_practica')
-    p.save(update_fields=['estado'])
+    p.estado = valor('CALL sp_devolver_practica(%s, NULL)', [p.id])
     registrar_bitacora(request.usuario_actual.id, 'RECHAZAR', 'documento', d.id, f'{nombre_documento(d.tipo, d.numero)} de {p}')
     return f'Documento devuelto. {p} regresó a: {p.get_estado_display()}.'
 
@@ -152,9 +163,11 @@ def _pagina_expediente(request, p):
     dias, total, _ = resumen_plan(p)
     return render(request, 'expediente.html', {
         'p': p, 'pasos': [] if p.estado == 'retirado' else pasos(p), 'documentos': docs, 'dias': dias, 'total_plan': total,
-        'resoluciones': p.resoluciones.select_related('emitida_por').order_by('fecha'),
-        'visitas': p.visitas.select_related('registrada_por').order_by('-fecha'),
-        'imprevistos': p.imprevistos.order_by('-fecha'), 'es_coordinador': rol == 'coordinador',
+        'resoluciones': filas('SELECT * FROM v_resolucion WHERE practica_id = %s ORDER BY fecha, id', [p.id]),
+        'visitas': [a_modelo(Visita, f) for f in
+                    filas('SELECT * FROM v_visita WHERE practica_id = %s ORDER BY fecha DESC, id DESC', [p.id])],
+        'imprevistos': filas('SELECT * FROM v_imprevisto WHERE practica_id = %s ORDER BY fecha DESC, id DESC', [p.id]),
+        'es_coordinador': rol == 'coordinador',
         'devolvibles': devolvibles if editable and rol == 'coordinador' else [],
         'puede_retirar': editable and rol in ('coordinador', *TUTORIA) and p.estado not in ('retirado', 'finalizado'),
         'puede_reactivar': editable and rol == 'coordinador' and p.estado == 'retirado',
@@ -165,10 +178,7 @@ def _pagina_expediente(request, p):
 def expediente(request, pk):
     if request.method == 'POST':
         return procesar(request, ACCIONES_EXPEDIENTE)
-    p = visibles(request, cualquier_periodo=True).filter(pk=pk).first()
-    if not p:
-        raise Http404
-    return _pagina_expediente(request, p)
+    return _pagina_expediente(request, _visible_o_404(request, pk))
 
 
 @requiere_rol('estudiante')
@@ -181,13 +191,15 @@ def mi_expediente(request):
 # Matriz de prácticas (se genera con los datos ya registrados)
 # ---------------------------------------------------------------------
 def _filas_matriz(request):
-    practicas = list(visibles(request).filter(estado__in=('asignado', 'docs_inicio', 'memo_inicio', 'en_practica', 'cierre',
-                                                          'memo_fin', 'finalizado'))
-                     .select_related('carrera__requisito').prefetch_related('resoluciones').order_by('apellidos', 'nombres'))
-    for p in practicas:
-        p.siglas = p.carrera.requisito.siglas if hasattr(p.carrera, 'requisito') else ''
-        res = {r.tipo: r for r in p.resoluciones.all()}
-        p.res_inicio, p.res_fin = res.get('inicio'), res.get('fin')
+    practicas = []
+    for f in filas('SELECT v.*, m.siglas, m.res_inicio_id, m.res_inicio_numero, m.res_fin_id, m.res_fin_numero '
+                   'FROM fn_practicas_visibles(%s, %s) f JOIN v_matriz_practica m ON m.practica_id = f.id '
+                   'JOIN v_practica_completa v ON v.id = f.id ORDER BY v.apellidos, v.nombres, v.id', _claves(request)):
+        p = a_modelo(Practica, f)
+        p.siglas = f.siglas
+        p.res_inicio = Resolucion(id=f.res_inicio_id, numero=f.res_inicio_numero) if f.res_inicio_id else None
+        p.res_fin = Resolucion(id=f.res_fin_id, numero=f.res_fin_numero) if f.res_fin_id else None
+        practicas.append(p)
     return practicas
 
 
@@ -226,11 +238,13 @@ def matriz_exportar(request):
 # Imprevistos: estudiante -> tutor laboral -> tutora -> coordinación
 # ---------------------------------------------------------------------
 def _imprevisto(request, *estados):
-    i = Imprevisto.objects.filter(pk=entero(request.POST.get('imprevisto_id'), 0)).first()
+    consulta = 'SELECT * FROM v_imprevisto WHERE id = %s'
+    pk = entero(request.POST.get('imprevisto_id'), 0)
+    i = fila(consulta, [pk])
     if not i:
         raise Aviso('El imprevisto seleccionado no existe.')
     p = practica_de(request, i.practica_id, 'en_practica')
-    i.refresh_from_db()
+    i = fila(consulta, [pk])  # se relee con el expediente ya bloqueado
     if i.estado not in estados:
         raise Aviso('El imprevisto ya pasó a la siguiente etapa.')
     return i, p
@@ -254,23 +268,24 @@ def _reportar(request):
     if not p:
         raise Aviso('No tienes un expediente en este período.')
     p = practica_de(request, p.id, 'en_practica')
-    if p.imprevistos.exclude(estado='resuelto').exists():
+    if valor('SELECT count(*) FROM v_imprevisto WHERE practica_id = %s AND estado <> %s', [p.id, 'resuelto']):
         raise Aviso('Ya tienes un imprevisto en trámite.')
     fecha = parse_fecha(request.POST.get('fecha'))
     if not fecha or not p.fecha_inicio <= fecha <= hoy():
         raise Aviso('La fecha debe estar entre el inicio de tus prácticas y hoy.')
-    i = Imprevisto.objects.create(practica=p, fecha=fecha, descripcion=texto(request, 'descripcion', 'Qué ocurrió', 10))
-    registrar_bitacora(request.usuario_actual.id, 'CREAR', 'imprevisto', i.id, f'Imprevisto de {p}')
+    descripcion = texto(request, 'descripcion', 'Qué ocurrió', 10)
+    nuevo = valor('CALL sp_reportar_imprevisto(%s, %s, %s, NULL)', [p.id, fecha, descripcion])
+    registrar_bitacora(request.usuario_actual.id, 'CREAR', 'imprevisto', nuevo, f'Imprevisto de {p}')
     avisar(p.tutor_laboral, 'Imprevisto reportado', f'Imprevisto de {p}',
-           f'{p} reportó un imprevisto: {i.descripcion} Confírmalo en el sistema.', p.periodo_id)
+           f'{p} reportó un imprevisto: {descripcion} Confírmalo en el sistema.', p.periodo_id)
     return 'Imprevisto reportado a tu tutor laboral.'
 
 
 def _confirmar(request):
     _exige(request, 'tutor_laboral')
     i, p = _imprevisto(request, 'reportado')
-    i.horas_cumplidas, i.nota_laboral, i.estado = _horas(request, p), texto(request, 'nota', 'Observación', 5), 'confirmado'
-    i.save(update_fields=['horas_cumplidas', 'nota_laboral', 'estado'])
+    valor('CALL sp_tramitar_imprevisto(%s, %s, %s, %s)',
+          [i.id, 'confirmado', _horas(request, p), texto(request, 'nota', 'Observación', 5)])
     registrar_bitacora(request.usuario_actual.id, 'CONFIRMAR', 'imprevisto', i.id, f'Imprevisto de {p}')
     avisar(p.asignado_por, 'Imprevisto confirmado', f'Imprevisto de {p}',
            f'el tutor laboral confirmó el imprevisto de {p}. Revísalo y elévalo a coordinación.', p.periodo_id)
@@ -280,10 +295,10 @@ def _confirmar(request):
 def _elevar(request):
     _exige(request, *TUTORIA)
     i, p = _imprevisto(request, 'reportado', 'confirmado')  # la tutora puede avanzar si el tutor laboral no responde
-    i.horas_cumplidas, i.nota_academica, i.estado = _horas(request, p), texto(request, 'nota', 'Observación', 5), 'elevado'
-    i.save(update_fields=['horas_cumplidas', 'nota_academica', 'estado'])
+    valor('CALL sp_tramitar_imprevisto(%s, %s, %s, %s)',
+          [i.id, 'elevado', _horas(request, p), texto(request, 'nota', 'Observación', 5)])
     registrar_bitacora(request.usuario_actual.id, 'ELEVAR', 'imprevisto', i.id, f'Imprevisto de {p}')
-    for c in Usuario.objects.filter(rol='coordinador', activo=True):
+    for c in filas('SELECT id, nombres, correo FROM v_coordinador_activo ORDER BY id'):
         avisar(c, 'Imprevisto por resolver', f'Imprevisto de {p}', f'el imprevisto de {p} espera tu resolución.', p.periodo_id)
     return f'Imprevisto de {p} elevado a coordinación.'
 
@@ -294,6 +309,7 @@ def _resolver(request):
     resultado, nota = request.POST.get('resultado'), texto(request, 'nota', 'Resolución', 5)
     if resultado not in ('continua', 'reconoce', 'retiro'):
         raise Aviso('Selecciona cómo se resuelve el imprevisto.')
+    horas = vuelve = None
     if resultado == 'reconoce':
         horas, vuelve = _horas(request, p), parse_fecha(request.POST.get('reanudacion'))
         if horas >= p.horas_totales:
@@ -301,12 +317,7 @@ def _resolver(request):
         if not vuelve or vuelve < i.fecha or vuelve > p.periodo.fecha_fin:
             raise Aviso(f'La fecha en que retoma debe estar entre el {i.fecha:%d/%m/%Y} y el {p.periodo.fecha_fin:%d/%m/%Y}.')
         p.horas_reconocidas, p.reanudacion = horas, vuelve
-        p.save(update_fields=['horas_reconocidas', 'reanudacion'])
-        p.plan.filter(fecha__gte=i.fecha).delete()
-        generar_plan(p, vuelve, p.horas_totales - horas)
-        i.horas_cumplidas = horas
-    i.resultado, i.nota_coordinacion, i.estado, i.resuelto_en = resultado, nota, 'resuelto', timezone.now()
-    i.save()
+    p.fecha_fin = valor('CALL sp_resolver_imprevisto(%s, %s, %s, %s, %s, NULL)', [i.id, resultado, nota, horas, vuelve])
     registrar_bitacora(request.usuario_actual.id, 'RESOLVER', 'imprevisto', i.id, f'Imprevisto de {p}: {resultado}')
     if resultado == 'retiro':
         retirar(p, nota)
@@ -324,8 +335,9 @@ def imprevistos(request):
         return procesar(request, {'reportar': _reportar, 'confirmar': _confirmar, 'elevar': _elevar, 'resolver': _resolver})
     rol = request.usuario_actual.rol
     mios = {'tutor_laboral': ('reportado',), 'coordinador': ('elevado',)}.get(rol, ('reportado', 'confirmado') if rol in TUTORIA else ())
-    lista = list(Imprevisto.objects.filter(practica__in=visibles(request)).select_related('practica__empresa')
-                 .order_by('-creado_en'))
+    lista = [a_modelo(Imprevisto, f) for f in
+             filas('SELECT v.* FROM fn_practicas_visibles(%s, %s) f JOIN v_imprevisto v ON v.practica_id = f.id '
+                   'ORDER BY v.creado_en DESC, v.id DESC', _claves(request))]
     for i in lista:
         i.estado_nombre = ORDEN_IMPREVISTO[i.estado]
         i.turno = i.estado in mios and i.practica.estado == 'en_practica'
@@ -346,20 +358,12 @@ def _pdf(datos, nombre):
     return r
 
 
-def _visible_o_404(request, pk):
-    p = visibles(request, cualquier_periodo=True).filter(pk=pk).first()
-    if not p:
-        raise Http404
-    return p
-
-
 @requiere_rol(*ROLES_PROCESO)
 def documento_descargar(request, pk):
-    d = Documento.objects.filter(pk=pk).first()
+    d = fila('SELECT * FROM fn_documento_descarga(%s, %s)', [request.usuario_actual.id, pk]) if pk <= MAX_ENTERO else None
     if not d:
         raise Http404
-    p = _visible_o_404(request, d.practica_id)
-    return _pdf(d.contenido, f'{d.tipo}_{d.numero}_{p.cedula}.pdf')
+    return _pdf(d.contenido, f'{d.tipo}_{d.numero}_{d.cedula}.pdf')
 
 
 @requiere_rol('estudiante', 'coordinador', *TUTORIA)
@@ -372,26 +376,27 @@ def anexo_descargar(request, pk, tipo):
 
 @requiere_rol('coordinador', *TUTORIA)
 def memo_descargar(request, pk):
-    m = Memo.objects.select_related('emitido_por').filter(pk=pk).first()
+    m = fila('SELECT * FROM v_memo WHERE id = %s', [pk])
     if not m:
         raise Http404
-    filtro = {'memo_fin': m} if m.tipo == 'fin' else {'memo_inicio': m}
-    practicas = Practica.objects.filter(**filtro).select_related('empresa').order_by('apellidos', 'nombres')
-    return _pdf(memo_pdf(m, practicas), f'memo_{m.id}.pdf')
+    practicas = filas('SELECT * FROM v_practica_completa WHERE CASE WHEN %s THEN memo_fin_id ELSE memo_inicio_id END = %s '
+                      'ORDER BY apellidos, nombres, id', [m.tipo == 'fin', pk])
+    return _pdf(memo_pdf(a_modelo(Memo, m), [a_modelo(Practica, p) for p in practicas]), f'memo_{m.id}.pdf')
 
 
 @requiere_rol(*ROLES_PROCESO)
 def resolucion_descargar(request, pk):
-    r = Resolucion.objects.select_related('emitida_por').filter(pk=pk).first()
-    if not r:
+    f = fila('SELECT * FROM v_resolucion WHERE id = %s', [pk])
+    if not f:
         raise Http404
+    r = a_modelo(Resolucion, f)
     r.practica = _visible_o_404(request, r.practica_id)
     return _pdf(resolucion_pdf(r), f'resolucion_{r.tipo}_{r.practica.cedula}.pdf')
 
 
 @requiere_rol(*ROLES_PROCESO)
 def formato_descargar(request, tipo):
-    f = Formato.objects.filter(pk=tipo).first()
+    f = fila('SELECT * FROM fn_formato_archivo(%s)', [tipo])
     if not f:
         raise Http404
     extension = f.nombre_archivo.rsplit('.', 1)[-1].lower()
