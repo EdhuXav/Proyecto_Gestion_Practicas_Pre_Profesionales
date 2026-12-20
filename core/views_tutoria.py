@@ -1,18 +1,20 @@
-"""Módulos de la tutora de prácticas (tutor académico) y del coordinador de área, que puede suplirla."""
-from datetime import datetime, timedelta
+"""Módulos de la tutora de prácticas (tutor académico) y del coordinador de área, que puede suplirla.
+
+No usa el ORM: lee con vistas y funciones y escribe con procedimientos (sql/programables/14_tutoria.sql
+y los anteriores). Los modelos solo sirven de contenedor: a_modelo los carga sin consultar la base."""
+from datetime import datetime
+from types import SimpleNamespace
 
 from django.contrib.auth.hashers import make_password
-from django.db.models import Count, Prefetch, Q
 from django.shortcuts import render
-from django.utils import timezone
 
 from .auth import registrar_bitacora, requiere_rol
+from .bd import a_modelo, fila, filas, valor
 from .flujo import (
-    DOCS_CIERRE, DOCUMENTOS, TUTORIA, Aviso, avanzar, avisar, cupos_usados, documentos_pendientes, generar_plan,
-    horas_a_la_fecha, informes_requeridos, nombre_documento, practica_de, procesar, rechazar_documento,
-    resumen_plan, retirar, texto, visibles,
+    DOCS_CIERRE, DOCUMENTOS, TUTORIA, Aviso, avanzar, avisar, nombre_documento, practica_de, procesar,
+    rechazar_documento, resumen_plan, retirar, texto,
 )
-from .models import Convenio, Documento, Empresa, Memo, Practica, TutorEmpresa, Usuario, Visita
+from .models import Convenio, Documento, Memo, Practica, TutorEmpresa, Usuario
 from .utils import entero, es_solo_lectura, hoy, parse_fecha, periodo_seleccionado
 
 POR_VENCER_DIAS = 60
@@ -34,18 +36,21 @@ def estado_convenio(c):
     return 'reciente' if (hoy() - c.fecha_inicio).days <= RECIENTE_DIAS else 'vigente'
 
 
-def convenios_periodo(request):
-    """Convenios a mostrar: en un período anterior, solo los que regían en sus fechas."""
-    convenios = Convenio.objects.select_related('empresa')
+def _claves(request):
+    """[usuario, período elegido]: los parámetros con que la base decide qué puede ver."""
     periodo = periodo_seleccionado(request)
-    if es_solo_lectura(periodo):
-        convenios = convenios.filter(fecha_inicio__lte=periodo.fecha_fin, fecha_fin__gte=periodo.fecha_inicio)
-    return convenios
+    return [request.usuario_actual.id, periodo.id if periodo else None]
 
 
-def usos_por_convenio(periodo):
-    return dict(Practica.objects.filter(periodo=periodo, convenio__isnull=False).exclude(estado='retirado')
-                .values_list('convenio_id').annotate(Count('id')))
+def _periodo_lectura(request):
+    """[período elegido, si solo se consulta]: en un período anterior se muestra lo que regía en sus fechas."""
+    periodo = periodo_seleccionado(request)
+    return [periodo.id if periodo else None, es_solo_lectura(periodo)]
+
+
+def _empresa(request):
+    """Empresa enviada en el formulario, o None."""
+    return fila('SELECT * FROM v_empresa WHERE id = %s', [entero(request.POST.get('empresa_id'), 0)])
 
 
 def _solo_tutoria(request):
@@ -56,28 +61,33 @@ def _solo_tutoria(request):
 # ---------------------------------------------------------------------
 # Empresas
 # ---------------------------------------------------------------------
-def _datos_empresa(request, empresa):
+def _guardar_empresa(request, empresa_id=None):
+    """Valida el formulario y crea o actualiza la empresa."""
     interna = request.POST.get('es_interna') == '1'
     ruc = texto(request, 'ruc', 'RUC')
     if not (ruc.isdigit() and len(ruc) == 13):
         raise Aviso('El RUC debe tener exactamente 13 dígitos.')
-    if not interna and Empresa.objects.filter(ruc=ruc, es_interna=False).exclude(pk=empresa.pk).exists():
+    if not interna and valor('SELECT count(*) FROM v_empresa WHERE ruc = %s AND NOT es_interna AND id IS DISTINCT FROM %s',
+                             [ruc, empresa_id]):
         raise Aviso('Ya existe una empresa con ese RUC.')
     correo = (request.POST.get('correo') or '').strip()
     if correo and ('@' not in correo or ' ' in correo):
         raise Aviso('El correo de contacto no es válido.')
-    empresa.nombre, empresa.ruc, empresa.es_interna = texto(request, 'nombre', 'Nombre', maximo=150), ruc, interna
-    empresa.ciudad = texto(request, 'ciudad', 'Ciudad', maximo=80)
-    empresa.sector = texto(request, 'sector', 'Sector', maximo=80)
-    empresa.direccion = texto(request, 'direccion', 'Dirección', maximo=200)
-    empresa.actividad = texto(request, 'actividad', 'A qué se dedica', maximo=1000)
-    empresa.responsable_laboral = texto(request, 'responsable', 'Persona de contacto', maximo=120)
-    empresa.telefono = (request.POST.get('telefono') or '').strip()[:20] or None
-    empresa.correo_contacto = correo[:120] or None
-    empresa.save()
+    nombre = texto(request, 'nombre', 'Nombre', maximo=150)
+    empresa_id = valor('CALL sp_guardar_empresa(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)', [
+        empresa_id, nombre, ruc, interna,
+        texto(request, 'ciudad', 'Ciudad', maximo=80),
+        texto(request, 'sector', 'Sector', maximo=80),
+        texto(request, 'direccion', 'Dirección', maximo=200),
+        texto(request, 'actividad', 'A qué se dedica', maximo=1000),
+        texto(request, 'responsable', 'Persona de contacto', maximo=120),
+        (request.POST.get('telefono') or '').strip()[:20] or None,
+        correo[:120] or None])
+    return SimpleNamespace(id=empresa_id, nombre=nombre, es_interna=interna)
 
 
-def _datos_convenio(request, convenio):
+def _guardar_convenio(request, empresa_id, convenio_id=None):
+    """Valida el formulario y crea o actualiza el convenio."""
     inicio, fin = parse_fecha(request.POST.get('inicio')), parse_fecha(request.POST.get('fin'))
     if not inicio or not fin:
         raise Aviso('Las fechas de apertura y cierre del convenio son obligatorias.')
@@ -89,28 +99,27 @@ def _datos_convenio(request, convenio):
     cupos = (request.POST.get('cupos') or '').strip()
     if cupos and not 1 <= entero(cupos, 0) <= 500:
         raise Aviso('Los cupos deben ser un número entre 1 y 500, o quedar vacíos si no hay límite.')
-    convenio.fecha_inicio, convenio.fecha_fin = inicio, fin
-    convenio.tipo, convenio.cupos = tipo, entero(cupos)
-    convenio.save()
+    convenio_id = valor('CALL sp_guardar_convenio(%s, %s, %s, %s, %s, %s)',
+                        [convenio_id, empresa_id, inicio, fin, tipo, entero(cupos)])
+    return SimpleNamespace(id=convenio_id, fecha_inicio=inicio, fecha_fin=fin)
 
 
 def _crear_empresa(request):
-    empresa = Empresa()
-    _datos_empresa(request, empresa)
+    empresa = _guardar_empresa(request)
     registrar_bitacora(request.usuario_actual.id, 'CREAR', 'empresa', empresa.id, f'Empresa creada: {empresa.nombre}')
     if empresa.es_interna:
         return f'Departamento "{empresa.nombre}" registrado.'
     if request.POST.get('inicio') or request.POST.get('fin'):
-        _datos_convenio(request, Convenio(empresa=empresa))
+        _guardar_convenio(request, empresa.id)
         return f'Empresa "{empresa.nombre}" registrada con su convenio.'
     return f'Empresa "{empresa.nombre}" registrada. Regístrale un convenio para poder asignar estudiantes.'
 
 
 def _editar_empresa(request):
-    empresa = Empresa.objects.filter(pk=entero(request.POST.get('empresa_id'), 0)).first()
+    empresa = _empresa(request)
     if not empresa:
         raise Aviso('La empresa seleccionada no existe.')
-    _datos_empresa(request, empresa)
+    empresa = _guardar_empresa(request, empresa.id)
     registrar_bitacora(request.usuario_actual.id, 'ACTUALIZAR', 'empresa', empresa.id, f'Empresa actualizada: {empresa.nombre}')
     return f'Empresa "{empresa.nombre}" actualizada.'
 
@@ -119,14 +128,10 @@ def _editar_empresa(request):
 def empresas(request):
     if request.method == 'POST':
         return procesar(request, {'crear': _crear_empresa, 'editar': _editar_empresa})
-    periodo = periodo_seleccionado(request)
-    ultimos = {c.empresa_id: c for c in convenios_periodo(request).order_by('fecha_fin')}
-    lista = Empresa.objects.order_by('nombre')
-    if es_solo_lectura(periodo):  # solo las que tenían convenio o estudiantes en ese período
-        lista = lista.filter(Q(id__in=list(ultimos)) | Q(practica__periodo=periodo)).distinct()
-    lista = list(lista)
+    lista = filas('SELECT e.*, f.convenio_inicio, f.convenio_fin FROM fn_empresas_periodo(%s, %s) f '
+                  'JOIN v_empresa e ON e.id = f.empresa_id ORDER BY e.nombre, e.id', _periodo_lectura(request))
     for e in lista:
-        e.convenio_actual = ultimos.get(e.id)
+        e.convenio_actual = SimpleNamespace(fecha_inicio=e.convenio_inicio, fecha_fin=e.convenio_fin) if e.convenio_fin else None
         e.estado = 'interna' if e.es_interna else (estado_convenio(e.convenio_actual) if e.convenio_actual else 'sin')
     return render(request, 'tutoria/empresas.html', {'empresas': lista})
 
@@ -136,11 +141,10 @@ def empresas(request):
 # ---------------------------------------------------------------------
 def _crear_convenio(request):
     _solo_tutoria(request)
-    empresa = Empresa.objects.filter(pk=entero(request.POST.get('empresa_id'), 0), es_interna=False).first()
-    if not empresa:
+    empresa = _empresa(request)
+    if not empresa or empresa.es_interna:
         raise Aviso('Selecciona una empresa.')
-    convenio = Convenio(empresa=empresa)
-    _datos_convenio(request, convenio)
+    convenio = _guardar_convenio(request, empresa.id)
     registrar_bitacora(request.usuario_actual.id, 'CREAR', 'convenio', convenio.id,
                        f'Convenio creado: {empresa.nombre} ({convenio.fecha_inicio} a {convenio.fecha_fin})')
     return f'Convenio de "{empresa.nombre}" registrado.'
@@ -148,27 +152,28 @@ def _crear_convenio(request):
 
 def _editar_convenio(request):
     _solo_tutoria(request)
-    convenio = Convenio.objects.select_related('empresa').filter(pk=entero(request.POST.get('convenio_id'), 0)).first()
-    if not convenio:
+    actual = fila('SELECT * FROM v_convenio WHERE id = %s', [entero(request.POST.get('convenio_id'), 0)])
+    if not actual:
         raise Aviso('El convenio seleccionado no existe.')
-    _datos_convenio(request, convenio)
+    convenio, nombre = _guardar_convenio(request, actual.empresa_id, actual.id), actual.empresa__nombre
     registrar_bitacora(request.usuario_actual.id, 'ACTUALIZAR', 'convenio', convenio.id,
-                       f'Convenio actualizado: {convenio.empresa.nombre} ({convenio.fecha_inicio} a {convenio.fecha_fin})')
-    return f'Convenio de "{convenio.empresa.nombre}" actualizado.'
+                       f'Convenio actualizado: {nombre} ({convenio.fecha_inicio} a {convenio.fecha_fin})')
+    return f'Convenio de "{nombre}" actualizado.'
 
 
 @requiere_rol('coordinador', *TUTORIA)
 def convenios(request):
     if request.method == 'POST':
         return procesar(request, {'crear': _crear_convenio, 'editar': _editar_convenio})
-    usos = usos_por_convenio(periodo_seleccionado(request))
-    lista = list(convenios_periodo(request).order_by('-fecha_fin', '-id'))
-    for c in lista:
-        c.estado, c.usados = estado_convenio(c), usos.get(c.id, 0)
-        c.dias = (c.fecha_fin - hoy()).days
+    lista = []
+    for f in filas('SELECT c.*, f.usados FROM fn_convenios_periodo(%s, %s) f JOIN v_convenio c ON c.id = f.convenio_id '
+                   'ORDER BY c.fecha_fin DESC, c.id DESC', _periodo_lectura(request)):
+        c = a_modelo(Convenio, f)
+        c.estado, c.usados, c.dias = estado_convenio(c), f.usados, (c.fecha_fin - hoy()).days
+        lista.append(c)
     return render(request, 'tutoria/convenios.html', {
         'convenios': lista, 'estados': ESTADOS_CONVENIO,
-        'empresas': Empresa.objects.filter(es_interna=False).order_by('nombre'),
+        'empresas': filas('SELECT id, nombre FROM v_empresa WHERE NOT es_interna ORDER BY nombre, id'),
         'puede_editar': request.usuario_actual.rol in TUTORIA,
         'alertas': [c for c in lista if c.estado == 'porvencer'],
     })
@@ -178,17 +183,17 @@ def convenios(request):
 # Tutores laborales
 # ---------------------------------------------------------------------
 def _empresa_tutor(request):
-    empresa = Empresa.objects.filter(pk=entero(request.POST.get('empresa_id'), 0)).first()
+    empresa = _empresa(request)
     if not empresa:
         raise Aviso('Selecciona la empresa o departamento del tutor.')
     return empresa
 
 
-def _correo_libre(request, excluir=0):
+def _correo_libre(request, excluir=None):
     correo = texto(request, 'correo', 'Correo', maximo=120).lower()
     if '@' not in correo or ' ' in correo:
         raise Aviso('Ingresa un correo válido.')
-    if Usuario.objects.filter(correo__iexact=correo).exclude(pk=excluir).exists():
+    if valor('SELECT fn_usuario_registrado(NULL, %s, %s)', [correo, excluir]):
         raise Aviso('Ya existe un usuario con ese correo.')
     return correo
 
@@ -204,50 +209,39 @@ def _crear_tutor(request):
     cedula = texto(request, 'cedula', 'Cédula')
     if not (cedula.isdigit() and len(cedula) == 10):
         raise Aviso('La cédula debe tener exactamente 10 dígitos.')
-    if Usuario.objects.filter(cedula=cedula).exists():
+    if valor('SELECT fn_usuario_registrado(%s, NULL)', [cedula]):
         raise Aviso('Ya existe un usuario con esa cédula.')
     empresa = _empresa_tutor(request)
-    u = Usuario.objects.create(
-        cedula=cedula, nombres=texto(request, 'nombres', 'Nombres', maximo=80),
-        apellidos=texto(request, 'apellidos', 'Apellidos', maximo=80), correo=_correo_libre(request),
-        password_hash=_clave(request), rol='tutor_laboral')
-    TutorEmpresa.objects.create(usuario=u, empresa=empresa)
+    u = Usuario(cedula=cedula, nombres=texto(request, 'nombres', 'Nombres', maximo=80),
+                apellidos=texto(request, 'apellidos', 'Apellidos', maximo=80), correo=_correo_libre(request))
+    u.id = valor('CALL sp_crear_tutor_laboral(%s, %s, %s, %s, %s, %s, NULL)',
+                 [u.cedula, u.nombres, u.apellidos, u.correo, _clave(request), empresa.id])
     registrar_bitacora(request.usuario_actual.id, 'CREAR', 'usuario', u.id, f'Tutor laboral creado: {u} ({empresa.nombre})')
     return f'Tutor laboral "{u}" registrado en {empresa.nombre}.'
 
 
 def _tutor(request):
-    u = Usuario.objects.filter(pk=entero(request.POST.get('tutor_id'), 0), rol='tutor_laboral').first()
-    if not u:
+    f = fila('SELECT * FROM v_tutor_laboral WHERE id = %s', [entero(request.POST.get('tutor_id'), 0)])
+    if not f:
         raise Aviso('El tutor seleccionado no existe.')
-    return u
-
-
-def _a_cargo(u):
-    return Practica.objects.filter(tutor_laboral=u, estado__in=(*ACTIVOS, 'cierre'))
+    return a_modelo(Usuario, f)
 
 
 def _editar_tutor(request):
     u, empresa = _tutor(request), _empresa_tutor(request)
-    if _a_cargo(u).exclude(empresa=empresa).exists():
+    if valor('SELECT fn_tutor_a_cargo(%s, %s)', [u.id, empresa.id]):
         raise Aviso('Tiene practicantes en su empresa actual: asígnales otro tutor antes de cambiarlo de empresa.')
-    u.correo = _correo_libre(request, u.pk)
-    campos = ['correo']
-    if request.POST.get('password'):
-        u.password_hash = _clave(request)
-        campos.append('password_hash')
-    u.save(update_fields=campos)
-    TutorEmpresa.objects.update_or_create(usuario=u, defaults={'empresa': empresa})
+    valor('CALL sp_actualizar_tutor_laboral(%s, %s, %s, %s)',
+          [u.id, _correo_libre(request, u.id), _clave(request) if request.POST.get('password') else None, empresa.id])
     registrar_bitacora(request.usuario_actual.id, 'ACTUALIZAR', 'usuario', u.id, f'Tutor laboral actualizado: {u}')
     return f'Tutor laboral "{u}" actualizado.'
 
 
 def _estado_tutor(request):
     u = _tutor(request)
-    if u.activo and _a_cargo(u).exists():
+    if u.activo and valor('SELECT fn_tutor_a_cargo(%s)', [u.id]):
         raise Aviso('Tiene practicantes a su cargo: asígnales otro tutor antes de desactivarlo.')
-    u.activo = not u.activo
-    u.save(update_fields=['activo'])
+    u.activo = valor('CALL sp_cambiar_estado_tutor(%s, %s)', [u.id, not u.activo])
     estado = 'activada' if u.activo else 'desactivada'
     registrar_bitacora(request.usuario_actual.id, 'ACTUALIZAR', 'usuario', u.id, f'Cuenta {estado}: {u}')
     return f'Cuenta {estado}: {u}.'
@@ -257,47 +251,33 @@ def _estado_tutor(request):
 def tutores(request):
     if request.method == 'POST':
         return procesar(request, {'crear': _crear_tutor, 'editar': _editar_tutor, 'estado': _estado_tutor})
-    a_cargo = dict(Practica.objects.filter(periodo=periodo_seleccionado(request), tutor_laboral__isnull=False)
-                   .exclude(estado='retirado').values_list('tutor_laboral_id').annotate(Count('id')))
-    lista = list(Usuario.objects.filter(rol='tutor_laboral').select_related('tutoria__empresa').order_by('apellidos', 'nombres'))
+    lista = filas('SELECT t.*, coalesce(f.total, 0) AS a_cargo FROM v_tutor_laboral t '
+                  'LEFT JOIN fn_practicantes_tutor(%s) f ON f.tutor_id = t.id '
+                  'ORDER BY t.apellidos, t.nombres, t.id', _periodo_lectura(request)[:1])
     for u in lista:
-        u.a_cargo = a_cargo.get(u.id, 0)
-        u.empresa = u.tutoria.empresa if hasattr(u, 'tutoria') else None
-    return render(request, 'tutoria/tutores.html', {'tutores': lista, 'empresas': Empresa.objects.order_by('nombre')})
+        u.empresa = SimpleNamespace(id=u.empresa_id, nombre=u.empresa_nombre) if u.empresa_id else None
+    return render(request, 'tutoria/tutores.html', {
+        'tutores': lista, 'empresas': filas('SELECT id, nombre FROM v_empresa ORDER BY nombre, id')})
 
 
 # ---------------------------------------------------------------------
 # Asignación del lugar de prácticas
 # ---------------------------------------------------------------------
-def _tutor_de(request, empresa):
-    tutor = Usuario.objects.filter(pk=entero(request.POST.get('tutor_id'), 0), rol='tutor_laboral', activo=True,
-                                   tutoria__empresa=empresa).first()
-    if not tutor:
+def _tutor_de(request, empresa_id):
+    f = fila('SELECT * FROM v_tutor_laboral WHERE id = %s AND activo AND empresa_id = %s',
+             [entero(request.POST.get('tutor_id'), 0), empresa_id])
+    if not f:
         raise Aviso('Selecciona un tutor laboral que pertenezca a esa empresa.')
-    return tutor
-
-
-def _convenio_con_cupo(p, empresa, inicio):
-    """Convenio vigente y con cupo libre; None si es un departamento de la universidad."""
-    if empresa.es_interna:
-        return None
-    vigentes = list(Convenio.objects.select_for_update().filter(
-        empresa=empresa, fecha_inicio__lte=inicio, fecha_fin__gte=inicio).order_by('-fecha_fin'))
-    if not vigentes:
-        raise Aviso(f'{empresa.nombre} no tiene un convenio vigente en la fecha de inicio. Regístralo o renuévalo primero.')
-    libre = next((c for c in vigentes if not c.cupos or cupos_usados(c.id, p.periodo_id, p.id) < c.cupos), None)
-    if not libre:
-        raise Aviso(f'El convenio de {empresa.nombre} ya tiene todos sus cupos ocupados en este período.')
-    return libre
+    return a_modelo(Usuario, f)
 
 
 def _asignar(request):
     _solo_tutoria(request)
     p = practica_de(request, request.POST.get('practica_id'), 'habilitado', 'preferencia', 'asignado')
-    empresa = Empresa.objects.filter(pk=entero(request.POST.get('empresa_id'), 0)).first()
+    empresa = _empresa(request)
     if not empresa:
         raise Aviso('Selecciona el lugar de prácticas.')
-    tutor = _tutor_de(request, empresa)
+    tutor = _tutor_de(request, empresa.id)
     inicio = parse_fecha(request.POST.get('fecha_inicio'))
     if not inicio or not p.periodo.fecha_inicio <= inicio <= p.periodo.fecha_fin:
         raise Aviso(f'La fecha de inicio debe estar dentro del período ({p.periodo.fecha_inicio:%d/%m/%Y} al '
@@ -311,23 +291,8 @@ def _asignar(request):
         entrada = datetime.strptime(request.POST.get('hora_entrada') or '', '%H:%M').time()
     except ValueError:
         raise Aviso('La hora de entrada no es válida.')
-    convenio = _convenio_con_cupo(p, empresa, inicio)
-
-    def datos_anexos():
-        return (p.empresa_id, p.tutor_laboral_id, p.fecha_inicio, p.horas_diarias, p.dias_laborales, p.hora_entrada)
-    antes, actividades = datos_anexos(), list(p.plan.order_by('fecha').values_list('actividad', flat=True))
-    p.empresa, p.convenio, p.tutor_laboral = empresa, convenio, tutor
-    p.asignado_por, p.asignado_en = request.usuario_actual, timezone.now()
-    p.fecha_inicio, p.fecha_fin, p.horas_diarias, p.dias_laborales, p.hora_entrada = inicio, None, horas, dias, entrada
-    p.estado, p.memo_inicio, p.horas_reconocidas, p.reanudacion = 'asignado', None, 0, None
-    p.save()
-    p.plan.all().delete()
-    generar_plan(p, inicio, p.horas_totales, actividades)
-    if p.plan.order_by('fecha').first().fecha != inicio:
-        raise Aviso('La fecha de inicio cae en un feriado o en un día que no se trabaja.')
-    if antes != datos_anexos():  # los anexos ya entregados tienen los datos anteriores
-        p.documentos.exclude(estado='rechazado').update(
-            estado='rechazado', observacion='Cambiaron los datos de tu asignación: vuelve a generar y firmar el documento.')
+    r = fila('CALL sp_asignar_practica(%s, %s, %s, %s, %s, %s, %s, %s, NULL, NULL)',
+             [p.id, empresa.id, tutor.id, request.usuario_actual.id, inicio, horas, dias, entrada])
     registrar_bitacora(request.usuario_actual.id, 'ASIGNAR', 'practica', p.id, f'{p} asignado a {empresa.nombre}')
     avisar(p.estudiante, 'Lugar de prácticas asignado', 'Ya tienes lugar de prácticas',
            f'realizarás tus prácticas en {empresa.nombre} desde el {inicio:%d/%m/%Y}. Completa tu planificación y sube los '
@@ -335,16 +300,16 @@ def _asignar(request):
     avisar(tutor, 'Nuevo practicante', 'Tienes un nuevo practicante', f'{p} realizará sus prácticas contigo desde el '
            f'{inicio:%d/%m/%Y}.', p.periodo_id)
     aviso = ''
-    if convenio and convenio.fecha_fin < p.fecha_fin:
-        aviso = f' Atención: el convenio vence el {convenio.fecha_fin:%d/%m/%Y}, antes de que termine.'
-    return f'{p} fue asignado a {empresa.nombre}: del {inicio:%d/%m/%Y} al {p.fecha_fin:%d/%m/%Y}.{aviso}'
+    if r.p_convenio_fin and r.p_convenio_fin < r.p_fecha_fin:
+        aviso = f' Atención: el convenio vence el {r.p_convenio_fin:%d/%m/%Y}, antes de que termine.'
+    return f'{p} fue asignado a {empresa.nombre}: del {inicio:%d/%m/%Y} al {r.p_fecha_fin:%d/%m/%Y}.{aviso}'
 
 
 def _cambiar_tutor(request):
     _solo_tutoria(request)
     p = practica_de(request, request.POST.get('practica_id'), *ACTIVOS)
-    p.tutor_laboral = _tutor_de(request, p.empresa)
-    p.save(update_fields=['tutor_laboral'])
+    p.tutor_laboral = _tutor_de(request, p.empresa_id)
+    valor('CALL sp_cambiar_tutor_practica(%s, %s)', [p.id, p.tutor_laboral_id])
     registrar_bitacora(request.usuario_actual.id, 'ACTUALIZAR', 'practica', p.id, f'Nuevo tutor laboral de {p}: {p.tutor_laboral}')
     avisar(p.estudiante, 'Cambio de tutor laboral', 'Cambió tu tutor laboral', f'tu nuevo tutor laboral es {p.tutor_laboral}.',
            p.periodo_id)
@@ -366,19 +331,7 @@ def _reactivar(request):
     if request.usuario_actual.rol != 'coordinador':
         raise Aviso('Solo la coordinación puede reactivar un expediente.')
     p = practica_de(request, request.POST.get('practica_id'), 'retirado')
-    p.motivo_retiro = None
-    if p.resoluciones.filter(tipo='inicio').exists():  # ya tenía resolución: continúa donde estaba
-        if not p.empresa.es_interna:
-            Convenio.objects.select_for_update().get(pk=p.convenio_id)
-            if p.convenio.cupos and cupos_usados(p.convenio_id, p.periodo_id, p.id) >= p.convenio.cupos:
-                raise Aviso(f'Su cupo en {p.empresa.nombre} ya fue ocupado por otro estudiante.')
-        p.estado = 'en_practica'
-    else:
-        p.estado, p.modalidad, p.preferencia, p.pref_empresa, p.pref_detalle = 'habilitado', 'empresa', None, None, None
-        p.empresa = p.convenio = p.tutor_laboral = p.memo_inicio = p.memo_fin = p.fecha_inicio = p.fecha_fin = None
-        p.plan.all().delete()
-        p.documentos.exclude(estado='rechazado').update(estado='rechazado', observacion='El expediente se reactivó.')
-    p.save()
+    p.estado = valor('CALL sp_reactivar_practica(%s, NULL)', [p.id])
     registrar_bitacora(request.usuario_actual.id, 'REACTIVAR', 'practica', p.id, str(p))
     return f'{p} volvió al proceso ({p.get_estado_display().lower()}).'
 
@@ -386,32 +339,32 @@ def _reactivar(request):
 ACCIONES_PRACTICA = {'asignar': _asignar, 'cambiar_tutor': _cambiar_tutor, 'retirar': _retirar, 'reactivar': _reactivar}
 
 
+def _practicas(claves, *estados):
+    """Expedientes que el usuario puede ver, opcionalmente solo los que están en ciertos estados."""
+    return [a_modelo(Practica, f) for f in
+            filas('SELECT v.* FROM fn_practicas_visibles(%s, %s) f JOIN v_practica_completa v ON v.id = f.id '
+                  'WHERE %s OR v.estado = ANY(%s::TEXT[]) ORDER BY v.apellidos, v.nombres, v.id',
+                  [*claves, not estados, list(estados)])]
+
+
 @requiere_rol('coordinador', 'tutor_laboral', *TUTORIA)
 def estudiantes(request):
     if request.method == 'POST':
         return procesar(request, ACCIONES_PRACTICA)
-    periodo, rol = periodo_seleccionado(request), request.usuario_actual.rol
-    lista = list(visibles(request).order_by('apellidos', 'nombres'))
-    ctx = {'practicas': lista, 'estados': Practica.ESTADOS, 'asigna': rol in TUTORIA, 'es_coordinador': rol == 'coordinador'}
+    rol, claves = request.usuario_actual.rol, _claves(request)
+    ctx = {'practicas': _practicas(claves), 'estados': Practica.ESTADOS, 'asigna': rol in TUTORIA,
+           'es_coordinador': rol == 'coordinador'}
     if rol in TUTORIA:
-        con_convenio, usos = {}, usos_por_convenio(periodo)
-        for c in Convenio.objects.filter(fecha_fin__gte=hoy()):
-            con_convenio.setdefault(c.empresa_id, []).append(c)
-        lugares = []
-        for e in Empresa.objects.order_by('es_interna', 'nombre'):
-            cs = con_convenio.get(e.id, [])
-            if e.es_interna:
-                e.cupo = 'departamento de la universidad'
-            elif not cs:
-                continue
-            elif any(not c.cupos for c in cs):
-                e.cupo = 'sin límite de cupos'
-            else:
-                e.cupo = f'{sum(max(0, c.cupos - usos.get(c.id, 0)) for c in cs)} cupos libres'
-            lugares.append(e)
-        ctx.update(lugares=lugares, horarios=HORARIOS,
-                   tutores=Usuario.objects.filter(rol='tutor_laboral', activo=True, tutoria__isnull=False)
-                   .select_related('tutoria').order_by('apellidos', 'nombres'))
+        lugares = filas('SELECT * FROM fn_lugares_asignables(%s, %s) ORDER BY es_interna, nombre, id', [claves[1], hoy()])
+        for e in lugares:
+            e.cupo = ('departamento de la universidad' if e.es_interna else
+                      'sin límite de cupos' if e.libres is None else f'{e.libres} cupos libres')
+        tutores = []
+        for f in filas('SELECT * FROM v_tutor_laboral WHERE activo AND empresa_id IS NOT NULL ORDER BY apellidos, nombres, id'):
+            t = a_modelo(Usuario, f)
+            t.tutoria = TutorEmpresa(usuario_id=f.id, empresa_id=f.empresa_id)
+            tutores.append(t)
+        ctx.update(lugares=lugares, horarios=HORARIOS, tutores=tutores)
     return render(request, 'tutoria/estudiantes.html', ctx)
 
 
@@ -419,12 +372,13 @@ def estudiantes(request):
 # Revisión de documentos
 # ---------------------------------------------------------------------
 def _documento(request):
-    d = documentos_pendientes(request).defer('contenido').filter(pk=entero(request.POST.get('documento_id'), 0)).first()
+    d = fila('SELECT d.* FROM fn_documentos_pendientes(%s, %s) f JOIN v_documento_revision d ON d.id = f.id WHERE d.id = %s',
+             [*_claves(request), entero(request.POST.get('documento_id'), 0)])
     if not d:
         raise Aviso('El documento ya fue revisado o no te corresponde revisarlo.')
     p = practica_de(request, d.practica_id)
-    d.refresh_from_db(fields=['estado'])
-    if d.estado != 'pendiente':
+    # Se relee con el expediente ya bloqueado.
+    if valor('SELECT estado FROM v_documento_revision WHERE id = %s', [d.id]) != 'pendiente':
         raise Aviso('El documento ya fue revisado por otra persona.')
     return d, p
 
@@ -435,9 +389,7 @@ def _aprobar(request):
         problemas = resumen_plan(p)[2]
         if problemas:
             raise Aviso(f'La planificación no cumple: {problemas[0]}')
-    d.estado, d.observacion = 'aprobado', None
-    d.revisado_por, d.revisado_en = request.usuario_actual, timezone.now()
-    d.save(update_fields=['estado', 'observacion', 'revisado_por', 'revisado_en'])
+    valor('CALL sp_aprobar_documento(%s, %s)', [d.id, request.usuario_actual.id])
     registrar_bitacora(request.usuario_actual.id, 'APROBAR', 'documento', d.id, f'{nombre_documento(d.tipo, d.numero)} de {p}')
     antes = p.estado
     avanzar(p)
@@ -459,12 +411,13 @@ def _rechazar(request):
 def documentos(request):
     if request.method == 'POST':
         return procesar(request, {'aprobar': _aprobar, 'rechazar': _rechazar})
-    pendientes = set(documentos_pendientes(request).values_list('id', flat=True))
-    docs = Documento.objects.filter(practica__in=visibles(request)).exclude(practica__estado='retirado')
-    tipos = DOCUMENTOS
-    if request.usuario_actual.rol == 'tutor_laboral':
-        docs, tipos = docs.filter(tipo__in=DOCS_CIERRE), {t: DOCUMENTOS[t] for t in DOCS_CIERRE}
-    lista = list(docs.defer('contenido').select_related('practica__empresa', 'revisado_por').order_by('-subido_en')[:1000])
+    claves, laboral = _claves(request), request.usuario_actual.rol == 'tutor_laboral'
+    pendientes = {f.id for f in filas('SELECT id FROM fn_documentos_pendientes(%s, %s)', claves)}
+    tipos = {t: DOCUMENTOS[t] for t in DOCS_CIERRE} if laboral else DOCUMENTOS
+    lista = [a_modelo(Documento, f) for f in
+             filas('SELECT d.* FROM fn_practicas_visibles(%s, %s) f JOIN v_documento_revision d ON d.practica_id = f.id '
+                   'WHERE d.practica__estado <> %s AND d.tipo = ANY(%s::TEXT[]) ORDER BY d.subido_en DESC, d.id DESC LIMIT 1000',
+                   [*claves, 'retirado', list(tipos)])]
     for d in lista:
         d.nombre, d.revisable = nombre_documento(d.tipo, d.numero), d.id in pendientes
         d.grupo = 'mios' if d.revisable else d.estado
@@ -481,22 +434,19 @@ def _crear_memo(request):
     numero, fecha = texto(request, 'numero', 'Número de memo', maximo=60), parse_fecha(request.POST.get('fecha'))
     if not fecha or fecha > hoy():
         raise Aviso('La fecha del memo es obligatoria y no puede ser futura.')
-    if Memo.objects.filter(numero__iexact=numero).exists():
+    if valor('SELECT count(*) FROM v_memo WHERE lower(numero) = lower(%s)', [numero]):
         raise Aviso('Ya existe un memo con ese número.')
-    estado, nuevo = ('docs_inicio', 'memo_inicio') if tipo == 'inicio' else ('cierre', 'memo_fin')
+    estado = 'docs_inicio' if tipo == 'inicio' else 'cierre'
     elegidas = [practica_de(request, pk, estado) for pk in sorted({entero(x, 0) for x in request.POST.getlist('practicas')})]
     if not elegidas:
         raise Aviso('Selecciona al menos un estudiante.')
-    memo = Memo.objects.create(periodo=periodo_seleccionado(request), tipo=tipo, numero=numero, fecha=fecha,
-                               emitido_por=request.usuario_actual)
-    for p in elegidas:
-        setattr(p, nuevo, memo)
-        p.estado = nuevo
-        p.save(update_fields=[nuevo, 'estado'])
-    registrar_bitacora(request.usuario_actual.id, 'CREAR', 'memo', memo.id, f'Memo {numero} ({tipo}): {len(elegidas)} estudiante(s)')
-    for c in Usuario.objects.filter(rol='coordinador', activo=True):
+    periodo_id = _claves(request)[1]
+    memo_id = valor('CALL sp_crear_memo(%s, %s, %s, %s, %s, %s, NULL)',
+                    [periodo_id, tipo, numero, fecha, request.usuario_actual.id, [p.id for p in elegidas]])
+    registrar_bitacora(request.usuario_actual.id, 'CREAR', 'memo', memo_id, f'Memo {numero} ({tipo}): {len(elegidas)} estudiante(s)')
+    for c in filas('SELECT id, nombres, correo FROM v_coordinador_activo ORDER BY id'):
         avisar(c, 'Memo recibido', f'Memo {numero}', f'se emitió el memo {numero} con {len(elegidas)} estudiante(s) que esperan '
-               f'su resolución de {tipo}.', memo.periodo_id)
+               f'su resolución de {tipo}.', periodo_id)
     return f'Memo {numero} enviado a coordinación con {len(elegidas)} estudiante(s).'
 
 
@@ -504,14 +454,16 @@ def _crear_memo(request):
 def memos(request):
     if request.method == 'POST':
         return procesar(request, {'crear': _crear_memo})
-    ps = visibles(request).order_by('apellidos', 'nombres')
-    lista = list(Memo.objects.filter(periodo=periodo_seleccionado(request)).select_related('emitido_por')
-                 .annotate(n_inicio=Count('practicas_inicio', distinct=True), n_fin=Count('practicas_fin', distinct=True))
-                 .order_by('-fecha', '-id'))
+    claves, lista = _claves(request), []
+    for f in filas('SELECT m.*, n.n_inicio, n.n_fin FROM v_memo m JOIN v_memo_estudiantes n ON n.memo_id = m.id '
+                   'WHERE m.periodo_id = %s ORDER BY m.fecha DESC, m.id DESC', [claves[1]]):
+        m = a_modelo(Memo, f)
+        m.n_inicio, m.n_fin = f.n_inicio, f.n_fin
+        lista.append(m)
     return render(request, 'tutoria/memos.html', {
         'memos': lista, 'hoy': hoy(),
-        'grupos': [('inicio', 'Memo de inicio', list(ps.filter(estado='docs_inicio'))),
-                   ('fin', 'Memo de culminación', list(ps.filter(estado='cierre')))]})
+        'grupos': [('inicio', 'Memo de inicio', _practicas(claves, 'docs_inicio')),
+                   ('fin', 'Memo de culminación', _practicas(claves, 'cierre'))]})
 
 
 # ---------------------------------------------------------------------
@@ -524,29 +476,24 @@ def _visita(request):
         raise Aviso('La fecha de la visita debe estar entre el inicio de las prácticas y hoy.')
     if request.POST.get('cumple') not in ('1', '0'):
         raise Aviso('Indica si el estudiante está cumpliendo.')
-    v = Visita.objects.create(practica=p, fecha=fecha, cumple=request.POST['cumple'] == '1',
-                              observaciones=texto(request, 'observaciones', 'Observaciones', 5),
-                              registrada_por=request.usuario_actual)
-    registrar_bitacora(request.usuario_actual.id, 'CREAR', 'visita', v.id, f'Visita a {p} en {p.lugar}')
+    visita_id = valor('CALL sp_registrar_visita(%s, %s, %s, %s, %s, NULL)',
+                      [p.id, fecha, request.POST['cumple'] == '1', texto(request, 'observaciones', 'Observaciones', 5),
+                       request.usuario_actual.id])
+    registrar_bitacora(request.usuario_actual.id, 'CREAR', 'visita', visita_id, f'Visita a {p} en {p.lugar}')
     return f'Visita a {p} registrada.'
 
 
 def en_curso(request):
     """Expedientes con resolución de inicio, con sus horas, informes y última visita."""
-    practicas = list(
-        visibles(request).filter(modalidad='empresa', estado__in=('en_practica', 'cierre', 'memo_fin', 'finalizado'))
-        .prefetch_related('plan', 'visitas', Prefetch('documentos', Documento.objects.defer('contenido')))
-        .order_by('apellidos', 'nombres'))
-    for p in practicas:
-        p.horas = horas_a_la_fecha(p)
-        p.pct = round(p.horas * 100 / p.horas_totales)
-        entregados = {d.numero for d in p.documentos.all() if d.tipo == 'informe_mensual' and d.estado != 'rechazado'}
-        informes = informes_requeridos(p)
-        p.informes, p.entregados = len(informes), len(entregados)
-        p.atrasados = [n for n, _, hasta in informes if hasta < hoy() and n not in entregados]
-        p.ultima = max(p.visitas.all(), key=lambda v: v.fecha, default=None)
-        p.sin_visita = p.estado == 'en_practica' and p.fecha_inicio <= hoy() and (
-            not p.ultima or p.ultima.fecha < hoy() - timedelta(days=30))
+    practicas = []
+    for f in filas('SELECT v.*, s.* FROM fn_seguimiento(%s, %s, %s) s JOIN v_practica_completa v ON v.id = s.practica_id '
+                   'ORDER BY v.apellidos, v.nombres, v.id', [*_claves(request), hoy()]):
+        p = a_modelo(Practica, f)
+        p.horas, p.pct = f.horas, round(f.horas * 100 / p.horas_totales)
+        p.informes, p.entregados, p.atrasados, p.sin_visita = f.informes, f.entregados, f.atrasados, f.sin_visita
+        p.ultima = SimpleNamespace(fecha=f.visita_fecha, cumple=f.visita_cumple,
+                                   observaciones=f.visita_observaciones) if f.visita_fecha else None
+        practicas.append(p)
     return practicas
 
 

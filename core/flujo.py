@@ -4,10 +4,8 @@ habilitado -> preferencia -> asignado -> docs_inicio -> memo_inicio -> en_practi
 -> memo_fin -> finalizado. La ayudantía de cátedra va de habilitado a ayudantia y memo_fin.
 
 Lee con vistas y funciones y escribe con procedimientos (sql/programables/10_estudiante.sql y
-12_flujo.sql). El único ORM que queda es el QuerySet temporal de visibles() y documentos_pendientes().
+12_flujo.sql). El único ORM que queda es el QuerySet temporal de visibles().
 """
-from datetime import timedelta
-
 from django.contrib import messages
 from django.db import DatabaseError, transaction
 from django.db.models.expressions import RawSQL
@@ -139,10 +137,6 @@ def practica_estudiante(request):
     return p
 
 
-def cupos_usados(convenio_id, periodo_id, excluir=None):
-    return valor('SELECT fn_cupos_usados(%s, %s, %s)', [convenio_id, periodo_id, excluir])
-
-
 def pasos(p):
     """Etapas del proceso para la línea de avance."""
     etapas = ETAPAS_AYUDANTIA if p.modalidad == 'ayudantia' else ETAPAS
@@ -154,22 +148,6 @@ def pasos(p):
 # ---------------------------------------------------------------------
 # Planificación: 240 horas sin feriados ni días no laborables
 # ---------------------------------------------------------------------
-def generar_plan(p, desde, horas, actividades=()):
-    """Crea los días de trabajo necesarios para cubrir las horas y actualiza la fecha de fin.
-
-    Usa el horario ya guardado del expediente.
-    actividades: textos ya escritos, que se conservan en el mismo orden."""
-    p.fecha_fin = valor('CALL sp_generar_plan(%s, %s, %s, %s, NULL)', [p.id, desde, horas, list(actividades)])
-
-
-def _dias_plan(p):
-    """Días del plan; usa los ya cargados en bloque (prefetch) para no consultar por cada estudiante."""
-    cargados = getattr(p, '_prefetched_objects_cache', {}).get('plan')
-    if cargados is not None:
-        return cargados
-    return filas('SELECT * FROM v_plan_actividad WHERE practica_id = %s ORDER BY fecha', [p.id])
-
-
 def resumen_plan(p):
     """(días, horas planificadas, problemas) del plan de un expediente."""
     r = fila('SELECT total, problemas FROM fn_resumen_plan(%s)', [p.id])
@@ -180,8 +158,9 @@ def horas_a_la_fecha(p):
     """Horas que según la planificación ya debieron cumplirse."""
     if p.estado in ('cierre', 'memo_fin', 'finalizado'):
         return p.horas_totales
-    return p.horas_reconocidas + sum(d.horas for d in _dias_plan(p)
-                                     if d.fecha <= hoy() and (not p.reanudacion or d.fecha >= p.reanudacion))
+    return p.horas_reconocidas + (valor(
+        'SELECT sum(horas) FROM v_plan_actividad WHERE practica_id = %s AND fecha <= %s AND (%s::DATE IS NULL OR fecha >= %s)',
+        [p.id, hoy(), p.reanudacion, p.reanudacion]) or 0)
 
 
 # ---------------------------------------------------------------------
@@ -189,15 +168,6 @@ def horas_a_la_fecha(p):
 # ---------------------------------------------------------------------
 def nombre_documento(tipo, numero=1):
     return f'{DOCUMENTOS[tipo]} n.º {numero}' if tipo == 'informe_mensual' else DOCUMENTOS[tipo]
-
-
-def informes_requeridos(p):
-    """[(numero, desde, hasta)]: un informe por cada mes (30 días) en el que hay días de trabajo."""
-    if not p.fecha_inicio:
-        return []
-    meses = sorted({(d.fecha - p.fecha_inicio).days // 30 for d in _dias_plan(p)})
-    return [(n, p.fecha_inicio + timedelta(days=30 * m), p.fecha_inicio + timedelta(days=30 * m + 29))
-            for n, m in enumerate(meses, 1)]
 
 
 def documentos_actuales(p):
@@ -231,11 +201,3 @@ def retirar(p, motivo):
     p.estado, p.motivo_retiro = 'retirado', motivo
     avisar(p.estudiante, 'Retiro de prácticas', 'Fuiste retirado del listado de prácticas',
            f'quedaste fuera del listado de prácticas de este período. Motivo: {motivo}', p.periodo_id)
-
-
-def documentos_pendientes(request):
-    """Documentos que esperan la revisión del usuario (la regla está en fn_documentos_pendientes).
-
-    Temporal: devuelve un QuerySet porque las vistas sin migrar le encadenan filtros."""
-    return Documento.objects.filter(
-        pk__in=RawSQL('SELECT id FROM fn_documentos_pendientes(%s, %s)', _claves(request)))
